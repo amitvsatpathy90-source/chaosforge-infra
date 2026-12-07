@@ -39,6 +39,7 @@ data "aws_iam_policy_document" "execution_secrets" {
     actions = ["ssm:GetParameters"]
     resources = [
       aws_ssm_parameter.postgres_password.arn,
+      aws_ssm_parameter.ingest_db_password.arn,
       aws_ssm_parameter.openai_api_key.arn,
       aws_ssm_parameter.oauth_issuer.arn,
       aws_ssm_parameter.oauth_jwks_uri.arn,

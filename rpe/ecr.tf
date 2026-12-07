@@ -4,7 +4,7 @@
 # that recreates tasks every session.
 
 locals {
-  rpe_app_images  = ["detection", "relay", "alert", "triage"]
+  rpe_app_images  = ["detection", "relay", "alert", "triage", "ingest"]
   rpe_data_images = ["postgres", "redis", "redpanda"]
 }
 
