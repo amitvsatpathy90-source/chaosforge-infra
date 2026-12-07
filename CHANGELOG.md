@@ -6,6 +6,27 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
+### v1.2.0-lab — 2026-12-07
+
+#### Added
+
+- `rpe/ingest` ECR repository (immutable tags, scan on push, 7-day untagged expiry) for `rpe-ingest-service`.
+- `/rpe/ingest-db-password` SSM SecureString (`random_password`), readable by the `rpe-app-execution` role, for the
+  dedicated `ingest_role` login.
+
+#### Documentation
+
+- ADR-0405 (PROPOSED): dedicated ingest Postgres login; Kafka identity waits for broker auth. ADR-0403 scope
+  clarified (1.0.2); its decision is unchanged.
+- README documents the AWS infrastructure for RPE and ChaosForge.
+
+#### Known limitations
+
+- `ingest_role` is not created on ECS yet; the bootstrap step ships with the ingest ECS service (ADR-0405).
+- Redpanda on ECS has no SASL, so there is no ingest Kafka credential or ACL.
+- Terraform plan/apply not yet run for the new repository and parameter.
+- Limitations listed under `v1.1.0-lab` still apply.
+
 ### v1.1.0-lab — 2026-11-10
 
 Cumulative since `v1.0.0-lab`.
