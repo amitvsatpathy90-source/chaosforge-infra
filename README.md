@@ -8,8 +8,8 @@ demo/benchmark run, tear it down after. See `foundation/budgets.tf` for the cost
 
 ## What this is
 
-The AWS infrastructure layer for RPE and ChaosForge. Three Terraform roots
-(`foundation/` → `rpe/` → `chaosforge/`) plus a one-time bootstrap root, each
+The AWS infrastructure layer for RPE and ChaosForge. Three Terraform roots (`foundation/` → `rpe/` → `chaosforge/`) plus
+a one-time bootstrap root, each
 with its own state, no cyclic dependencies and a documented apply order.
 ECS Fargate for compute; EFS for stateful services; Cloud Map for service
 discovery; private VPC endpoints for ECR, logs and secrets traffic. GitHub
@@ -47,8 +47,8 @@ outputs via `terraform_remote_state`, never write to it.
 **Apply order is `foundation` → `rpe` → `chaosforge`, not alphabetical, and not arbitrary.** The
 ChaosForge→RPE steady-state-probe security group rule is one relationship, and **both halves are
 declared in `chaosforge/security-groups.tf`** — the egress on chaosforge's execution-service SG, and
-the ingress on RPE's detection SG (attached by id). `chaosforge/` takes RPE's detection SG ID as a
-**plain variable**; `rpe/` reads nothing from `chaosforge/`'s state. The dependency is therefore
+the ingress on RPE's detection SG (attached by id). `chaosforge/` takes RPE's detection SG ID as a **plain variable**;
+`rpe/` reads nothing from `chaosforge/`'s state. The dependency is therefore
 strictly one-way (`chaosforge/` → `rpe/`), which is why `rpe/` must exist and have been applied at
 least once before `chaosforge/` can apply.
 
@@ -123,8 +123,8 @@ docker push <account>.dkr.ecr.us-east-1.amazonaws.com/chaosforge/mirror/postgres
 
 Regenerate certs — the SAN list now includes `<svc>.chaosforge.internal` (fixed in
 `generate-certs.sh` during Module 5.5; certs generated before that fix FAIL hostname verification
-against Cloud Map DNS) — then copy the `.p12` files onto the `chaosforge-mtls-material` EFS volume
-(one-time; e.g. a temporary Fargate task or an EC2 mount helper). Pass the same passwords to
+against Cloud Map DNS) — then copy the `.p12` files onto the `chaosforge-mtls-material` EFS volume (one-time; e.g. a
+temporary Fargate task or an EC2 mount helper). Pass the same passwords to
 terraform via `mtls_keystore_password`/`mtls_truststore_password`.
 
 The same script now also emits a `prometheus` client identity as PEM (Module 6) — copy
@@ -165,7 +165,7 @@ $9/user/month, more than this whole stack's idle total.
 
 ## Chaos experiments (Module 8)
 
-This is a brief overview of the chaos experiment this project was built for. ChaosForge's execution 
+This is a brief overview of the chaos experiment this project was built for. ChaosForge's execution
 engine is an HTTP fault injector, but RPE has no business HTTP surface — its real failure modes are
 infrastructure-level. So the two layers run together in a game day:
 
@@ -206,16 +206,16 @@ Three workflows, one per repo, each owning what that repo owns:
   ADR-17 §3.5's no-reactor-aggregation rule); on main, builds/pushes the four images using each
   service's existing self-contained Dockerfile.
 - **infra `terraform.yml`** — `fmt -check` + `terraform validate` on all four roots. **No plan or
-  apply in CI, deliberately**: apply-on-merge would create billable infrastructure unprompted
-  (anti-goal of the cost model), and plan would need tfvars secrets duplicated into GitHub for a
+  apply in CI, deliberately**: apply-on-merge would create billable infrastructure unprompted (anti-goal of the cost
+  model), and plan would need tfvars secrets duplicated into GitHub for a
   one-operator lab whose applies happen locally. The upgrade path is documented in the workflow.
 
 Setup: each app repo needs two Actions **variables** (not secrets — they aren't):
 `AWS_DEPLOY_ROLE_ARN` (foundation's output) and `AWS_REGION`. No AWS keys anywhere.
 
 `avroSchemaRegister` (the Apicurio registration task) runs only against the **local compose**
-Apicurio. There is no Apicurio in this AWS deployment at all — nothing at runtime reads a registry
-(CP/Exec frame Avro with local codecs), so deploying one bought a Fargate task per session and zero
+Apicurio. There is no Apicurio in this AWS deployment at all — nothing at runtime reads a registry (CP/Exec frame Avro
+with local codecs), so deploying one bought a Fargate task per session and zero
 function. See "Known deviations". The C29 compatibility gate — the control that matters — runs
 registry-free in CI.
 
@@ -225,36 +225,36 @@ Not every locally-testable endpoint is reachable once deployed — two structura
 gap, both by design, not drift:
 
 - **Actuator is split from the public API on chaosforge's Edge Gateway.** `application.yml` moves
-health/info/prometheus off the public port to `9080` (SEC-04); the public port (`8080`, or `443`
-in ALB mode) serves only the gateway's own routes. `GET /actuator/health` will not respond on the
-public address — that's the point, not a bug. Only `ScenarioProxyController`'s two routes
-(`GET /v1/scenarios/{id}`, `POST /v1/scenarios/{id}:run`) are gateway-proxied and externally
-reachable; live-tested with a nonexistent scenario UUID + a locally-minted OPERATOR JWT — clean
-`404`, confirming JWT validation against the shared JWKS stub, gateway↔CP mTLS, and ADR-0528's
-absent/cross-tenant collapse all hold in AWS.
+  health/info/prometheus off the public port to `9080` (SEC-04); the public port (`8080`, or `443`
+  in ALB mode) serves only the gateway's own routes. `GET /actuator/health` will not respond on the
+  public address — that's the point, not a bug. Only `ScenarioProxyController`'s two routes (`GET /v1/scenarios/{id}`,
+  `POST /v1/scenarios/{id}:run`) are gateway-proxied and externally
+  reachable; live-tested with a nonexistent scenario UUID + a locally-minted OPERATOR JWT — clean
+  `404`, confirming JWT validation against the shared JWKS stub, gateway↔CP mTLS, and ADR-0528's
+  absent/cross-tenant collapse all hold in AWS.
 - **Only the Edge Gateway is public (ADR-0511).** Control Plane, Execution Service, and all of RPE
-have zero public ingress in this deployment. `cf-smoke-test.json`'s tenant/rule-set/scenario
-*creation* steps and its AI-draft step cannot run against AWS via a URL+token swap alone: creation
-needs CP exposure (a real infra change, not attempted here), and AI drafting is permanently
-blocked since Ollama isn't deployed to AWS (see "Known deviations"). `rpe-actuator.json` is
-entirely local-only — RPE has no public IP at all.
+  have zero public ingress in this deployment. `cf-smoke-test.json`'s tenant/rule-set/scenario *creation* steps and its
+  AI-draft step cannot run against AWS via a URL+token swap alone: creation
+  needs CP exposure (a real infra change, not attempted here), and AI drafting is permanently
+  blocked since Ollama isn't deployed to AWS (see "Known deviations"). `rpe-actuator.json` is
+  entirely local-only — RPE has no public IP at all.
 
 ## Cost model (Module 5.5 — the "no idle cost" contract)
 
 Running everything (all 13 services, both systems) costs **~$0.30/hour** of Fargate. Idle cost is
 the enemy, and the defaults now hold it near zero:
 
-| Lever | Default | Idle cost | Session cost |
-|---|---|---|---|
-| ECS services | `desired_count = 0` | $0 | ~$0.30/hr all-up |
-| Observability (Prometheus + Grafana) | `observability_desired_count = 0` | $0 (+$0.50/mo Cloud Map zone while applied) | +~$0.03/hr |
-| Lab JWKS stub (both systems' JWT decoders) | `jwks_stub_desired_count = 0` | $0 (reuses the observability Cloud Map zone) | +~$0.02/hr; raise to 1 so tokens validate (ADR-0404) |
-| NAT Gateway | `enable_nat_gateway = false` | $0 | +~$0.05/hr if enabled (only for real OpenAI triage) |
-| ALB | `enable_alb = false` (gateway gets a session public IP, scoped to `gateway_ingress_cidr`) | $0 | +~$0.03/hr if enabled; requires a free ACM cert |
-| Secrets | SSM SecureString (was Secrets Manager) | $0 | $0 |
-| VPC interface endpoints (4, single-AZ) | exist while applied | ~$29/mo if left standing | ~$0.03/hr |
-| EFS, Cloud Map zones, ECR storage | exist while applied | ~$2-3/mo | same |
-| AWS FIS experiments | templates free; 2 stop-condition alarms | ~$0.20/mo (the alarms) | $0.10/action-min while running (~$1/game day) |
+| Lever                                      | Default                                                                                   | Idle cost                                    | Session cost                                         |
+|--------------------------------------------|-------------------------------------------------------------------------------------------|----------------------------------------------|------------------------------------------------------|
+| ECS services                               | `desired_count = 0`                                                                       | $0                                           | ~$0.30/hr all-up                                     |
+| Observability (Prometheus + Grafana)       | `observability_desired_count = 0`                                                         | $0 (+$0.50/mo Cloud Map zone while applied)  | +~$0.03/hr                                           |
+| Lab JWKS stub (both systems' JWT decoders) | `jwks_stub_desired_count = 0`                                                             | $0 (reuses the observability Cloud Map zone) | +~$0.02/hr; raise to 1 so tokens validate (ADR-0404) |
+| NAT Gateway                                | `enable_nat_gateway = false`                                                              | $0                                           | +~$0.05/hr if enabled (only for real OpenAI triage)  |
+| ALB                                        | `enable_alb = false` (gateway gets a session public IP, scoped to `gateway_ingress_cidr`) | $0                                           | +~$0.03/hr if enabled; requires a free ACM cert      |
+| Secrets                                    | SSM SecureString (was Secrets Manager)                                                    | $0                                           | $0                                                   |
+| VPC interface endpoints (4, single-AZ)     | exist while applied                                                                       | ~$29/mo if left standing                     | ~$0.03/hr                                            |
+| EFS, Cloud Map zones, ECR storage          | exist while applied                                                                       | ~$2-3/mo                                     | same                                                 |
+| AWS FIS experiments                        | templates free; 2 stop-condition alarms                                                   | ~$0.20/mo (the alarms)                       | $0.10/action-min while running (~$1/game day)        |
 
 **Automated backstop (Module 9):** the $25 budget's SNS topic drives a Lambda (`enable_budget_teardown`,
 default on) that scales every ECS service to 0 on a threshold breach — the safe, bounded circuit
@@ -290,20 +290,20 @@ they're visible without reading every `.tf` file:
   Redpanda's log dir (`/var/lib/redpanda/data`), and Redis `/data`. That is what makes a mid-session
   Fargate task restart non-destructive, and it is what makes Module 3's no-RDS/no-MSK decision
   viable. It was never disclosed, and it carries three consequences:
-  - **Write throughput is not a property of this code.** Every Postgres commit fsyncs WAL, and every
-    EFS operation is a network round trip (~ms) against sub-ms for EBS or local NVMe. Any write-path
-    number measured here says more about NFS than about the system. `performance_mode` and
-    `throughput_mode` are left at AWS's defaults. Benchmarks belong on the local compose stack.
-  - **PostgreSQL on NFS is a documented caveat, not a supported configuration.** PG's own docs
-    require the filesystem to honour write ordering and locking. EFS implements NFSv4.1 locking, so
-    Postgres's `postmaster.pid` guard should hold — Redpanda's log directory offers no equivalent
-    guarantee, and neither engine should be *relied* on to catch a second writer.
-  - **The two-writer window is closed, deliberately.** ECS's service defaults (min 100% / max 200%)
-    start a replacement task before draining the old one — which on a task-definition change would
-    briefly run two processes against the same data directory. The stateful services now pin
-    `deployment_minimum_healthy_percent = 0` / `deployment_maximum_percent = 100` (stop-then-start),
-    trading seconds of downtime for the absence of that window. Correct precisely because every one
-    of these services is single-instance by design.
+    - **Write throughput is not a property of this code.** Every Postgres commit fsyncs WAL, and every
+      EFS operation is a network round trip (~ms) against sub-ms for EBS or local NVMe. Any write-path
+      number measured here says more about NFS than about the system. `performance_mode` and
+      `throughput_mode` are left at AWS's defaults. Benchmarks belong on the local compose stack.
+    - **PostgreSQL on NFS is a documented caveat, not a supported configuration.** PG's own docs
+      require the filesystem to honour write ordering and locking. EFS implements NFSv4.1 locking, so
+      Postgres's `postmaster.pid` guard should hold — Redpanda's log directory offers no equivalent
+      guarantee, and neither engine should be *relied* on to catch a second writer.
+    - **The two-writer window is closed, deliberately.** ECS's service defaults (min 100% / max 200%)
+      start a replacement task before draining the old one — which on a task-definition change would
+      briefly run two processes against the same data directory. The stateful services now pin
+      `deployment_minimum_healthy_percent = 0` / `deployment_maximum_percent = 100` (stop-then-start),
+      trading seconds of downtime for the absence of that window. Correct precisely because every one
+      of these services is single-instance by design.
 
   There are no backups, no PITR, and no replication; `terraform destroy` of EFS wipes session data
   by design. The production path is RDS Multi-AZ plus a real Kafka, which the cost model forbids.
@@ -320,8 +320,8 @@ they're visible without reading every `.tf` file:
   definition sets `CHAOSFORGE_STEADYSTATE_HEALTHPATH` to the latter (deployment-wide — the `@Value` is
   a single global, and RPE is the sole target here). No `application.yml` was modified.
 - **Blast-radius ceiling for the fault injector.** Under the `mtls` profile the executor blocks
-  private-network targets by default while its allowlist is empty, which would reject RPE itself
-  (`STEP_FAILED`). The execution-service task definition pins `TARGET_ALLOWED_HOSTS` to
+  private-network targets by default while its allowlist is empty, which would reject RPE itself (`STEP_FAILED`). The
+  execution-service task definition pins `TARGET_ALLOWED_HOSTS` to
   `detection.rpe.internal` — a non-empty allowlist is the guard's sole ceiling, so that host is the
   complete set of things this deployment may inject faults into.
 - **Resolved, Module 4: Ollama is deliberately NOT deployed to AWS.** Ollama is already opt-in even
@@ -352,8 +352,8 @@ they're visible without reading every `.tf` file:
   environment property source outranks `application.yml` either way), so no Terraform change is
   needed.
 - **Apicurio is NOT deployed to AWS.** `schema-rules.md`'s canonical table wrongly claimed the wire
-  serde was `AvroKafkaSerializer`/`Deserializer`; the real code
-  (`AvroCommandPayloadCodec`/`AvroResultPayloadCodec`) uses a local `SpecificDatumWriter`, correctly,
+  serde was `AvroKafkaSerializer`/`Deserializer`; the real code (`AvroCommandPayloadCodec`/`AvroResultPayloadCodec`)
+  uses a local `SpecificDatumWriter`, correctly,
   because registry I/O can't run inside the CAS/finalize transactions that need it. So the running
   services never call a registry. What schema-rules.md's "register before send" language actually
   implied is `avroSchemaRegister` (`AvroSchemaRegistrar.java`, chaosforge repo) — a **build-time**
@@ -364,13 +364,13 @@ they're visible without reading every `.tf` file:
   deployment — one Fargate task per session for zero function. It remains in
   `docker-compose_chaosforge.yml`, which is where `avroSchemaRegister` targets it. One caveat carried
   in `AvroSchemaRegistrar.java`: the exact request-body shape is corroborated by search, not confirmed
-  against Apicurio's authoritative OpenAPI spec — verify against the local `docker-compose` instance
-  (`$0` cost) before this runs in any real pipeline.
+  against Apicurio's authoritative OpenAPI spec — verify against the local `docker-compose` instance (`$0` cost) before
+  this runs in any real pipeline.
 
 - **Module 5.5 reversal: RPE's DB credentials are compose-parity (single `rpe` login), not
   per-service roles.** Module 5 provisioned four per-service passwords mirroring the
-  `application.yml` `DB_USER` defaults (`detection_role` etc.) — but those roles are a
-  **k8s/CNPG-only construct** (created by `deploy/k8s/db/` manifests that don't exist outside
+  `application.yml` `DB_USER` defaults (`detection_role` etc.) — but those roles are a **k8s/CNPG-only construct**
+  (created by `deploy/k8s/db/` manifests that don't exist outside
   Kubernetes). RPE's own canonical *container* topology (`deploy/docker-compose.services.yml`,
   Stage 5, e2e-verified by the project itself) runs all four services as `DB_USER: rpe` with the
   single `POSTGRES_PASSWORD` — verified in every service's environment block. This ECS deployment
@@ -400,8 +400,8 @@ they're visible without reading every `.tf` file:
   roles now hold `elasticfilesystem:ClientMount/ClientWrite` — every EFS volume mounts with
   `iam = ENABLED` and no permission had been granted.
 - **Module 5.5 cost hardening:** Secrets Manager → free SSM SecureString everywhere (also removes
-  the deletion-recovery-window snag that fought destroy-per-session); NAT Gateway default-off
-  (its Module 4 justification went stale the moment ECR mirrors existed — triage degrades per
+  the deletion-recovery-window snag that fought destroy-per-session); NAT Gateway default-off (its Module 4
+  justification went stale the moment ECR mirrors existed — triage degrades per
   ADR-15 §9 without it); ALB default-off (gateway task carries a session-scoped public IP); VPC
   endpoints single-AZ. See "Cost model" above.
 - **Public ingress is not world-open, and the ALB will not serve cleartext.** Both were true until
@@ -417,8 +417,8 @@ they're visible without reading every `.tf` file:
   durability mechanism." Deploying Tempo would roughly double the observability footprint for that
   signal. ADOT/X-Ray is the path if AWS traces ever matter. Metrics + alert rules (the C26/C27 and
   ADR-23 gates) carry over fully.
-- **Module 6 reversals, both with the same cause:** edge-gateway (chaosforge) and relay/alert/triage
-  (rpe) are now Cloud Map-registered. Module 4 skipped them as "nothing queries them" — Prometheus
+- **Module 6 reversals, both with the same cause:** edge-gateway (chaosforge) and relay/alert/triage (rpe) are now Cloud
+  Map-registered. Module 4 skipped them as "nothing queries them" — Prometheus
   now queries all of them. Registration serves the scraper only; RPE's Kafka-only inter-service
   constraint and the gateway's ALB/public-IP client path are untouched.
 - **Module 7 fix: app task definitions referenced `:latest` against IMMUTABLE ECR repos — a tag
