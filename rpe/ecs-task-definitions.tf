@@ -7,7 +7,7 @@
 # Module 7 fix — same IMMUTABLE-repo/:latest contradiction as chaosforge/variables.tf explains.
 # CI pushes :<12-char-git-sha> (rpe repo's .github/workflows/ci.yml); required, no default.
 variable "image_tag" {
-  description = "Image tag for the four app services — the 12-char git SHA pushed by rpe's CI"
+  description = "Image tag for the five app services — the 12-char git SHA pushed by rpe's CI"
   type        = string
 }
 

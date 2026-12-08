@@ -18,7 +18,8 @@ resource "aws_ssm_parameter" "postgres_password" {
 
 # Dedicated login for rpe-ingest-service (ADR-0405). Separate from the shared `rpe` password, so a
 # compromise of the public webhook edge cannot reach the other four services' data. The role itself is
-# not created here: deploy/postgres/ingest-role.sql (RPE repo) creates it and sets this password.
+# not created here: the ingest-bootstrap init container (ingest-service.tf) creates it and sets this
+# password on every task start.
 resource "random_password" "ingest_db_password" {
   length  = 32
   special = false # alphanumeric only: safe inside a JDBC URL, psql and shell quoting

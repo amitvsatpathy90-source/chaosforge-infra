@@ -1,5 +1,5 @@
 # <key>.rpe.internal. Kafka-only inter-service (ADR-17), so registration is for the Prometheus
-# scraper (all four services), not for siblings, internal ingress only.
+# scraper (all five services), not for siblings, internal ingress only.
 
 locals {
   rpe_discoverable_services = [
@@ -10,6 +10,7 @@ locals {
     "relay",
     "alert",
     "triage",
+    "ingest", # Prometheus scrape target only
   ]
 }
 

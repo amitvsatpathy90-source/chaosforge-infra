@@ -27,10 +27,16 @@ resource "aws_security_group" "triage" {
   description = "rpe-triage-agent. Kafka consumer + outbound LLM call only - no ingress."
 }
 
+resource "aws_security_group" "ingest" {
+  name_prefix = "rpe-ingest-"
+  vpc_id      = local.vpc_id
+  description = "rpe-ingest-service. Razorpay webhook edge: Postgres inbox + Kafka producer. Ingress added with the front door."
+}
+
 resource "aws_security_group" "postgres" {
   name_prefix = "rpe-postgres-"
   vpc_id      = local.vpc_id
-  description = "CNPG Postgres - outbox/processed_alerts/triaged_alerts. Ingress from all four services (each owns disjoint tables/schemas, ADR-17 SS3.4/SS5.2)."
+  description = "CNPG Postgres - outbox/processed_alerts/triaged_alerts. Ingress from all five services (each owns disjoint tables/schemas, ADR-17 SS3.4/SS5.2)."
 }
 
 resource "aws_security_group" "redis" {
@@ -42,7 +48,7 @@ resource "aws_security_group" "redis" {
 resource "aws_security_group" "redpanda" {
   name_prefix = "rpe-redpanda-"
   vpc_id      = local.vpc_id
-  description = "Kafka API. Ingress from all four services (each produces and/or consumes)."
+  description = "Kafka API. Ingress from all five services (each produces and/or consumes)."
 }
 
 # ── Ingress ─────────────────────────────────────────────────────────────
@@ -53,6 +59,7 @@ resource "aws_vpc_security_group_ingress_rule" "postgres_from_services" {
     relay     = aws_security_group.relay.id
     alert     = aws_security_group.alert.id
     triage    = aws_security_group.triage.id
+    ingest    = aws_security_group.ingest.id
   }
   security_group_id            = aws_security_group.postgres.id
   referenced_security_group_id = each.value
@@ -81,6 +88,7 @@ resource "aws_vpc_security_group_ingress_rule" "redpanda_from_services" {
     relay     = aws_security_group.relay.id
     alert     = aws_security_group.alert.id
     triage    = aws_security_group.triage.id
+    ingest    = aws_security_group.ingest.id
   }
   security_group_id            = aws_security_group.redpanda.id
   referenced_security_group_id = each.value
@@ -100,6 +108,7 @@ locals {
     relay     = aws_security_group.relay.id
     alert     = aws_security_group.alert.id
     triage    = aws_security_group.triage.id
+    ingest    = aws_security_group.ingest.id
   }
 
   # All task-backing SGs (app + data tier) for baseline DNS/ECR/S3 egress. Separate from
@@ -203,6 +212,7 @@ resource "aws_vpc_security_group_ingress_rule" "scrape_from_prometheus" {
     relay     = { sg = aws_security_group.relay.id, port = 8082 }
     alert     = { sg = aws_security_group.alert.id, port = 8083 }
     triage    = { sg = aws_security_group.triage.id, port = 8081 }
+    ingest    = { sg = aws_security_group.ingest.id, port = 9084 } # management port, not the webhook port
   }
   security_group_id            = each.value.sg
   referenced_security_group_id = data.terraform_remote_state.foundation.outputs.prometheus_security_group_id
