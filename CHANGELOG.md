@@ -6,6 +6,32 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
+### v1.3.0-lab — 2026-12-08
+
+#### Added
+
+- `rpe-ingest` ECS task definition and service (`rpe/ingest-service.tf`), 256 CPU / 512 MB, no ingress yet. An
+  `ingest-bootstrap` init container creates or rotates `ingest_role` as `rpe` before the app starts (`dependsOn`
+  `SUCCESS`); the SQL is copied verbatim from the RPE repo (`rpe/sql/ingest-role.sql`, source commit
+  in its header).
+- `rpe-ingest` security group with Postgres, Redpanda, JWKS stub, DNS, ECR and S3 egress, Postgres and Redpanda
+  ingress rules, and a Prometheus scrape rule on the management port (9084).
+- `/rpe/razorpay-webhook-secret` SSM SecureString (`random_password`), readable by the `rpe-app-execution` role.
+- `ingest.rpe.internal` service discovery entry and an `rpe-ingest` Prometheus scrape job.
+- `ingest_security_group_id` output for the front-door slice.
+
+#### Documentation
+
+- ADR-0405 v1.1.0 (PROPOSED): the bootstrap mechanism is an init container.
+
+#### Known limitations
+
+- No ingress: the internal ALB and CloudFront VPC origin are not built yet, so the webhook is unreachable.
+- Redpanda on ECS has no SASL, so ingest connects to Kafka without a credential.
+- The Prometheus image must be rebuilt for the new scrape job to take effect.
+- The bootstrap is not race-safe; keep `desired_count` at 1 for ingest.
+- Terraform plan/apply not yet run for these resources; the bootstrap script was run against Postgres 16 only.
+
 ### v1.2.0-lab — 2026-12-07
 
 #### Added

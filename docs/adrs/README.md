@@ -21,4 +21,5 @@ here instead of duplicating this table.
 | 2026-08-30 | ADR-0404 revised (1.0.1): editorial wording                                                  |
 | 2026-10-06 | Index header formatting fixed                                                                |
 | 2026-11-10 | Changelog tables added to ADR-0401…0404; ADR-0404 revised (1.1.0): runtime evidence recorded |
-| 2026-12-07 | ADR-0405 added (ingest database identity); ADR-0403 scope clarified (1.0.2)                  |
+| 2026-12-07 | ADR-0405 (PROPOSED) added: ingest database identity; ADR-0403 scope clarified (1.0.2)        |
+| 2026-12-08 | ADR-0405 (PROPOSED) v1.1.0: ingest role bootstrap mechanism decided (init container)         |
