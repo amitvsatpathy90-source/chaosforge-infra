@@ -6,6 +6,32 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
+### v1.4.0-lab — 2026-12-08
+
+#### Added
+
+- Ingest front door (`rpe/ingest-front-door.tf`), off by default behind `enable_ingest`: internal ALB in private
+  subnets (use1-az3 excluded), CloudFront VPC origin, and a CloudFront distribution on the default
+  `*.cloudfront.net` domain (https-only, caching disabled, all viewer headers except Host forwarded).
+- ALB forwards only `POST /webhooks/razorpay` to ingest; any other request gets a 404 from the ALB. Health check
+  uses the management port (9084).
+- `ingest_webhook_url` output; ingest ECS service attaches to the target group when `enable_ingest` is on.
+
+#### Changed
+
+- Ingest ECS service deploys stop-then-start (0/100) so the role bootstrap never runs twice at once.
+
+#### Documentation
+
+- ADR-0406 (PROPOSED): CloudFront default domain, VPC origin, internal ALB.
+
+#### Known limitations
+
+- The CloudFront-to-ALB hop is plain HTTP over the private VPC-origin path.
+- The `*.cloudfront.net` name changes if the distribution is destroyed; the Razorpay webhook must be re-registered.
+- Not verified: Razorpay accepting a `*.cloudfront.net` URL; `terraform validate`/`plan`/`apply`.
+- No WAF and no source-IP filtering; the HMAC signature is the only control on the webhook.
+
 ### v1.3.0-lab — 2026-12-08
 
 #### Added
