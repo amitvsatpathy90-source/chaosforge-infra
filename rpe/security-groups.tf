@@ -1,7 +1,8 @@
 # Bare SG shells, all rules as separate aws_vpc_security_group_*_rule resources (same style as
-# chaosforge/security-groups.tf). RPE has zero public HTTP surface. Ports verified against source:
-# detection 8080, triage 8081, relay 8082, alert 8083, postgres 5432, redis 6379, redpanda 9092.
-# Inter-service comms Kafka-only (ADR-17) - no ingress between the four app SGs.
+# chaosforge/security-groups.tf). RPE has no public HTTP surface except the optional ingest
+# webhook (ADR-0406). Ports verified against source: detection 8080, triage 8081, relay 8082,
+# alert 8083, postgres 5432, redis 6379, redpanda 9092. Inter-service comms Kafka-only
+# (ADR-17) - no ingress between the four app SGs.
 
 resource "aws_security_group" "detection" {
   name_prefix = "rpe-detection-"
@@ -30,7 +31,7 @@ resource "aws_security_group" "triage" {
 resource "aws_security_group" "ingest" {
   name_prefix = "rpe-ingest-"
   vpc_id      = local.vpc_id
-  description = "rpe-ingest-service. Razorpay webhook edge: Postgres inbox + Kafka producer. Ingress added with the front door."
+  description = "rpe-ingest-service. Razorpay webhook edge: Postgres inbox + Kafka producer. Ingress only via ingest-front-door.tf (enable_ingest)."
 }
 
 resource "aws_security_group" "postgres" {

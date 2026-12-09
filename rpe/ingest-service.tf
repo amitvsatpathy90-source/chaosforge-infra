@@ -1,6 +1,6 @@
 # rpe-ingest-service on ECS (ADR-0405). Separate from rpe_app_services: it needs an init container,
 # a dedicated DB login, and its actuator on a management port (9084) apart from the webhook port.
-# No ingress yet; the internal ALB and CloudFront VPC origin land in the front-door slice.
+# Ingress, when enabled, comes from ingest-front-door.tf (internal ALB + CloudFront VPC origin).
 
 locals {
   ingest_port            = 8084 # Razorpay webhook edge
@@ -124,6 +124,23 @@ resource "aws_ecs_service" "rpe_ingest" {
   desired_count   = var.desired_count # keep at 1 when running: the role bootstrap is not race-safe (ADR-0405)
   launch_type     = "FARGATE"
 
+  # Stop-then-start: never two tasks (and two bootstrap runs) at once. A short webhook gap is fine,
+  # Razorpay retries.
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
+
+  # Attached only when the front door is on (ADR-0406). Grace covers the JVM and Flyway start.
+  health_check_grace_period_seconds = var.enable_ingest ? 120 : null
+
+  dynamic "load_balancer" {
+    for_each = var.enable_ingest ? [1] : []
+    content {
+      target_group_arn = aws_lb_target_group.ingest[0].arn
+      container_name   = "ingest"
+      container_port   = local.ingest_port
+    }
+  }
+
   network_configuration {
     subnets         = local.private_subnet_ids
     security_groups = [aws_security_group.ingest.id]
@@ -132,4 +149,6 @@ resource "aws_ecs_service" "rpe_ingest" {
   service_registries {
     registry_arn = aws_service_discovery_service.rpe["ingest"].arn
   }
+
+  depends_on = [aws_lb_listener_rule.ingest_webhook] # target group must be attached to a listener first
 }
