@@ -46,8 +46,8 @@ outputs via `terraform_remote_state`, never write to it.
 **Apply order is `foundation` → `rpe` → `chaosforge`, not alphabetical, and not arbitrary.** The
 ChaosForge→RPE steady-state-probe security group rule is one relationship, and **both halves are
 declared in `chaosforge/security-groups.tf`** — the egress on chaosforge's execution-service SG, and
-the ingress on RPE's detection SG (attached by id). `chaosforge/` takes RPE's detection SG ID as a
-**plain variable**; `rpe/` reads nothing from `chaosforge/`'s state. The dependency is therefore
+the ingress on RPE's detection SG (attached by id). `chaosforge/` takes RPE's detection SG ID as a **plain variable**;
+`rpe/` reads nothing from `chaosforge/`'s state. The dependency is therefore
 strictly one-way (`chaosforge/` → `rpe/`), which is why `rpe/` must exist and have been applied at
 least once before `chaosforge/` can apply.
 
@@ -123,8 +123,8 @@ docker push <account>.dkr.ecr.us-east-1.amazonaws.com/chaosforge/mirror/postgres
 
 Regenerate certs — the SAN list now includes `<svc>.chaosforge.internal` (fixed in
 `generate-certs.sh` during Module 5.5; certs generated before that fix FAIL hostname verification
-against Cloud Map DNS) — then copy the `.p12` files onto the `chaosforge-mtls-material` EFS volume
-(one-time; e.g. a temporary Fargate task or an EC2 mount helper). Pass the same passwords to
+against Cloud Map DNS) — then copy the `.p12` files onto the `chaosforge-mtls-material` EFS volume (one-time; e.g. a
+temporary Fargate task or an EC2 mount helper). Pass the same passwords to
 terraform via `mtls_keystore_password`/`mtls_truststore_password`.
 
 The same script now also emits a `prometheus` client identity as PEM (Module 6) — copy
@@ -206,17 +206,18 @@ Three workflows, one per repo, each owning what that repo owns:
 - **rpe `ci.yml`** — matrix `mvn -f <svc>/pom.xml verify` (four independent builds, matching ADR-17
   §3.5's no-reactor-aggregation rule); on main, builds/pushes the four images using each service's
   existing self-contained Dockerfile.
-- **infra `terraform.yml`** — `fmt -check` + `terraform validate` on all four roots. **No plan or
-  apply in CI, deliberately**: apply-on-merge would create billable infrastructure unprompted
-  (anti-goal of the cost model), and plan would need tfvars secrets duplicated into GitHub for a
-  one-operator lab whose applies happen locally. The upgrade path is documented in the workflow.
+- **infra `terraform.yml`** — `fmt -check` + `terraform validate` on all four roots, Conftest policy tests, and
+  source-HCL policy gates for S3 egress and EC2 security-group description constraints. **No plan or apply in CI,
+  deliberately**: apply-on-merge would create billable infrastructure unprompted (anti-goal of the cost model), and plan
+  would need tfvars secrets duplicated into GitHub for a one-operator lab whose applies happen locally. The offline
+  validation scope and limitations are documented in [`docs/VALIDATION.md`](docs/VALIDATION.md).
 
 Setup: each app repo needs two Actions **variables** (not secrets — they aren't):
 `AWS_DEPLOY_ROLE_ARN` (foundation's output) and `AWS_REGION`. No AWS keys anywhere.
 
 `avroSchemaRegister` (the Apicurio registration task) runs only against the **local compose**
-Apicurio. There is no Apicurio in this AWS deployment at all — nothing at runtime reads a registry
-(CP/Exec frame Avro with local codecs), so deploying one bought a Fargate task per session and zero
+Apicurio. There is no Apicurio in this AWS deployment at all — nothing at runtime reads a registry (CP/Exec frame Avro
+with local codecs), so deploying one bought a Fargate task per session and zero
 function. See "Known deviations". The C29 compatibility gate — the control that matters — runs
 registry-free in CI.
 
@@ -239,7 +240,7 @@ gap, both by design, not drift:
   `cf-smoke-test.json`'s tenant/rule-set/scenario *creation* steps and its AI-draft step cannot run
   against AWS via a URL+token swap alone: creation needs CP exposure (a real infra change, not
   attempted here), and AI drafting is permanently blocked since Ollama isn't deployed to AWS (see
-  "Known deviations"). `rpe-actuator.json` is entirely local-only — RPE has no public IP at all, 
+  "Known deviations"). `rpe-actuator.json` is entirely local-only — RPE has no public IP at all,
   even with `enable_ingest` on (the ingest webhook is reached through CloudFront and an internal ALB).
 
 ## Cost model (Module 5.5 — the "no idle cost" contract)
@@ -259,8 +260,8 @@ the enemy, and the defaults now hold it near zero:
 | EFS, Cloud Map zones, ECR storage          | exist while applied                                                                       | ~$2-3/mo                                     | same                                                 |
 | AWS FIS experiments                        | templates free; 2 stop-condition alarms                                                   | ~$0.20/mo (the alarms)                       | $0.10/action-min while running (~$1/game day)        |
 
-**Automated backstop (Module 9):** the $25 budget's SNS topic drives a Lambda
-(`enable_budget_teardown`, default on) that scales every ECS service to 0 on a threshold breach —
+**Automated backstop (Module 9):** the $25 budget's SNS topic drives a Lambda (
+`enable_budget_teardown`, default on) that scales every ECS service to 0 on a threshold breach —
 the safe, bounded circuit breaker Module 1 promised. It stops the Fargate burn (the only thing that
 climbs the bill post-5.5) without touching Terraform state; `terraform destroy` stays a human
 action. Idempotent, ~$0 to keep armed.
@@ -274,8 +275,8 @@ every change is additive. Local `docker compose` / `bootRun` behavior is byte-id
 cluster, the VPC itself. Destroy foundation too for true zero). What survives destroy and its cost:
 S3 state (pennies), ECR images (~$1/mo past the free tier). Module 3's no-RDS/no-MSK decision is
 what makes this viable — the whole stack re-creates in minutes, not tens of minutes. Note `terraform
-destroy` of EFS wipes session data by design; every session starts with a fresh Postgres first-init
-(which is also what makes DB bootstrap automatic).
+destroy` of EFS wipes session data by design; every session starts with a fresh Postgres first-init (which is also what
+makes DB bootstrap automatic).
 
 ## Known deviations from local/k8s topology
 
@@ -324,8 +325,8 @@ visible without reading every `.tf` file:
   definition sets `CHAOSFORGE_STEADYSTATE_HEALTHPATH` to the latter (deployment-wide — the `@Value`
   is a single global, and RPE is the sole target here). No `application.yml` was modified.
 - **Blast-radius ceiling for the fault injector.** Under the `mtls` profile the executor blocks
-  private-network targets by default while its allowlist is empty, which would reject RPE itself
-  (`STEP_FAILED`). The execution-service task definition pins `TARGET_ALLOWED_HOSTS` to
+  private-network targets by default while its allowlist is empty, which would reject RPE itself (`STEP_FAILED`). The
+  execution-service task definition pins `TARGET_ALLOWED_HOSTS` to
   `detection.rpe.internal` — a non-empty allowlist is the guard's sole ceiling, so that host is the
   complete set of things this deployment may inject faults into.
 - **Resolved, Module 4: Ollama is deliberately NOT deployed to AWS.** Ollama is already opt-in even
@@ -346,8 +347,8 @@ visible without reading every `.tf` file:
   traffic off the NAT's per-GB charge).
 - **Bug caught and fixed, Module 4: RPE's Redis security group was wrong.** The architecture doc's
   "Redis owns ALL hot-path logic" framing was read as detection-only in Module 2. Verified against
-  source before wiring the ECS network config: `rpe-triage-agent` also uses Redis
-  (`TriageTools.java`, `TriagedVerdictPublisher.java` — agent tool lookups). Fixed in
+  source before wiring the ECS network config: `rpe-triage-agent` also uses Redis (`TriageTools.java`,
+  `TriagedVerdictPublisher.java` — agent tool lookups). Fixed in
   `rpe/security-groups.tf` before it became a runtime connectivity failure.
 - **Resolved in the app repo since: CP's Kafka bootstrap-servers was hardcoded.**
   `control-plane/application.yml` originally set `spring.kafka.bootstrap-servers: localhost:9092` as
@@ -373,8 +374,8 @@ visible without reading every `.tf` file:
   `docker-compose` instance (`$0` cost) before this runs in any real pipeline.
 - **Module 5.5 reversal: RPE's DB credentials are compose-parity (single `rpe` login), not
   per-service roles.** Module 5 provisioned four per-service passwords mirroring the
-  `application.yml` `DB_USER` defaults (`detection_role` etc.) — but those roles are a
-  **k8s/CNPG-only construct** (created by `deploy/k8s/db/` manifests that don't exist outside
+  `application.yml` `DB_USER` defaults (`detection_role` etc.) — but those roles are a **k8s/CNPG-only construct**
+  (created by `deploy/k8s/db/` manifests that don't exist outside
   Kubernetes). RPE's own canonical *container* topology (`deploy/docker-compose.services.yml`, Stage
   5, e2e-verified by the project itself) runs all four services as `DB_USER: rpe` with the single
   `POSTGRES_PASSWORD` — verified in every service's environment block. This ECS deployment follows
@@ -420,15 +421,15 @@ visible without reading every `.tf` file:
   durability mechanism." Deploying Tempo would roughly double the observability footprint for that
   signal. ADOT/X-Ray is the path if AWS traces ever matter. Metrics + alert rules (the C26/C27 and
   ADR-23 gates) carry over fully.
-- **Module 6 reversals, both with the same cause:** edge-gateway (chaosforge) and relay/alert/triage
-  (rpe) are now Cloud Map-registered. Module 4 skipped them as "nothing queries them" — Prometheus
+- **Module 6 reversals, both with the same cause:** edge-gateway (chaosforge) and relay/alert/triage (rpe) are now Cloud
+  Map-registered. Module 4 skipped them as "nothing queries them" — Prometheus
   now queries all of them. Registration serves the scraper only; RPE's Kafka-only inter-service
   constraint and the gateway's ALB/public-IP client path are untouched.
 - **Module 7 fix: app task definitions referenced `:latest` against IMMUTABLE ECR repos — a tag that
   can never exist there.** Every app task launch would have failed at image pull. Both systems now
   take a required `image_tag` variable (the git SHA CI pushes); required with no default on purpose
-  — defaulting to "latest" would re-hide the bug. Also new: chaosforge had no Dockerfiles at all
-  (local dev is `bootRun`) — `docker/Dockerfile.{edge-gateway,control-plane,execution-service}`
+  — defaulting to "latest" would re-hide the bug. Also new: chaosforge had no Dockerfiles at all (local dev is
+  `bootRun`) — `docker/Dockerfile.{edge-gateway,control-plane,execution-service}`
   added to the chaosforge repo, following RPE's proven multi-stage pattern.
 - **Asymmetry, flagged: chaosforge's Postgres credential is shared between CP and Exec.** That's
   what the app supports today (both `application.yml`s, same `DB_USERNAME` var). Post-5.5 this is

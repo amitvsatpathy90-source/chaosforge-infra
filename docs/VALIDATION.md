@@ -112,6 +112,23 @@ input.
 - AWS-side reality — IAM sufficiency, ECR image existence, EFS mounts, mTLS handshakes
 - The Apicurio registration request shape, without a live instance (§4)
 
+**AWS API constraint coverage:**
+
+Custom Conftest policies check explicitly implemented AWS API constraints that
+may not be caught by Terraform configuration validation.
+
+Current coverage:
+
+- EC2 security-group description character set and length.
+
+This policy set is intentionally incremental, not an exhaustive simulation of AWS
+service-side validation. Additional resource constraints must be added with
+authoritative API references and regression tests.
+
+Passing offline validation does not guarantee AWS API acceptance. IAM permissions,
+quotas, regional availability, resource state and runtime conditions still require
+AWS-side verification.
+
 ## Minimum pass
 
 §1, §2, and §5 cover everything this repo owns. §3 and §4 are optional checks.
@@ -131,3 +148,4 @@ ordering and backend configuration.
 | 1.0 | 2026-08-16 | Initial offline validation runbook (`v1.0.0-lab` commit date).                 |
 | 1.1 | 2026-09-20 | Rewritten; adds Rego policy tests and `policy-tests` → `validate` CI ordering. |
 | 1.2 | 2026-11-10 | Revision history added.                                                        |
+| 1.3 | 2026-12-10 | Adds EC2 security-group description API constraint guard and regression tests. |

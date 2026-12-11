@@ -6,6 +6,20 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
+### v1.5.0-lab — 2026-12-11
+
+#### Added
+
+- Conftest guard for EC2 security-group descriptions, checking the documented AWS character set and 255-character limit
+  across all four Terraform roots.
+- Eight regression tests covering invalid characters, permitted characters, empty values, length boundaries, non-ASCII
+  characters, newlines and omitted descriptions.
+
+#### Fixed
+
+- Ingest ALB security-group description (`rpe/ingest-front-door.tf`) contained an apostrophe, which EC2 rejects.
+  Reworded; v1.4.0-lab shipped with the invalid text.
+
 ### v1.4.0-lab — 2026-12-08
 
 #### Added
