@@ -40,7 +40,7 @@ resource "aws_security_group" "ingest_alb" {
   count       = var.enable_ingest ? 1 : 0
   name_prefix = "rpe-ingest-alb-"
   vpc_id      = local.vpc_id
-  description = "Internal ALB for rpe-ingest. Ingress only from CloudFront's origin-facing prefix list."
+  description = "Internal ALB for rpe-ingest. Ingress only from CloudFront origin-facing prefix list."
 }
 
 # HTTP only: the hop runs over the private VPC-origin path, not the internet (ADR-0406).
