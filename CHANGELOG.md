@@ -6,6 +6,131 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
+### v1.7.0-lab — 2026-12-12
+
+#### Changed
+
+- A new `registry/` root owns all 17 ECR repositories and lifecycle policies; `foundation`, `rpe` and `chaosforge`
+  read them through data sources. Apply order is now `bootstrap`, `registry`, `foundation`, `rpe`, `chaosforge`.
+  Session destroys no longer touch repositories or images.
+
+#### Documentation
+
+- ADR-0408 (PROPOSED): ECR repositories in a separate `registry/` root.
+- Registry apply step, ingest front-door phase, post-destroy task check and ingest smoke test.
+
+### v1.6.0-lab — 2026-12-11
+
+#### Changed
+
+- Ingest front door (`rpe/ingest-front-door.tf`) now uses an API Gateway HTTP API and a VPC link in front of the
+  internal ALB. The CloudFront VPC origin and distribution are removed. Still off by default behind `enable_ingest`.
+- The ALB security group admits only the VPC link security group on port 80 (was the CloudFront prefix list).
+- `ingest_webhook_url` is now the `execute-api` endpoint.
+
+#### Documentation
+
+- ADR-0407 (PROPOSED): API Gateway HTTP API, VPC link, internal ALB. Supersedes ADR-0406, whose CloudFront
+  distribution could not be created because the account is not verified for CloudFront.
+
+#### Verification
+
+- On AWS: unsigned POST returns 401, other routes 404; a signed test event and its resend both returned 200.
+
+#### Known limitations
+
+- Not verified: Razorpay accepting an `execute-api` URL, real Razorpay events, delivery to `payment.events`.
+- One `rpe-ingest` task stayed running after teardown and was stopped by hand; root cause unknown.
+- No WAF, no source-IP filtering and no throttling beyond account defaults; the HMAC signature is the only control.
+- The API ID, and so the webhook URL, changes if the API is destroyed; the Razorpay webhook must be re-registered.
+
+### v1.5.0-lab — 2026-12-11
+
+#### Added
+
+- Conftest guard for EC2 security-group descriptions, checking the documented AWS character set and 255-character limit
+  across all four Terraform roots.
+- Eight regression tests covering invalid characters, permitted characters, empty values, length boundaries, non-ASCII
+  characters, newlines and omitted descriptions.
+
+#### Fixed
+
+- Ingest ALB security-group description (`rpe/ingest-front-door.tf`) contained an apostrophe, which EC2 rejects.
+  Reworded; v1.4.0-lab shipped with the invalid text.
+
+### v1.4.0-lab — 2026-12-08
+
+#### Added
+
+- Ingest front door (`rpe/ingest-front-door.tf`), off by default behind `enable_ingest`: internal ALB in private
+  subnets (use1-az3 excluded), CloudFront VPC origin, and a CloudFront distribution on the default
+  `*.cloudfront.net` domain (https-only, caching disabled, all viewer headers except Host forwarded).
+- ALB forwards only `POST /webhooks/razorpay` to ingest; any other request gets a 404 from the ALB. Health check
+  uses the management port (9084).
+- `ingest_webhook_url` output; ingest ECS service attaches to the target group when `enable_ingest` is on.
+
+#### Changed
+
+- Ingest ECS service deploys stop-then-start (0/100) so the role bootstrap never runs twice at once.
+
+#### Documentation
+
+- ADR-0406 (PROPOSED): CloudFront default domain, VPC origin, internal ALB.
+
+#### Known limitations
+
+- The CloudFront-to-ALB hop is plain HTTP over the private VPC-origin path.
+- The `*.cloudfront.net` name changes if the distribution is destroyed; the Razorpay webhook must be re-registered.
+- Not verified: Razorpay accepting a `*.cloudfront.net` URL; `terraform validate`/`plan`/`apply`.
+- No WAF and no source-IP filtering; the HMAC signature is the only control on the webhook.
+
+### v1.3.0-lab — 2026-12-08
+
+#### Added
+
+- `rpe-ingest` ECS task definition and service (`rpe/ingest-service.tf`), 256 CPU / 512 MB, no ingress yet. An
+  `ingest-bootstrap` init container creates or rotates `ingest_role` as `rpe` before the app starts (`dependsOn`
+  `SUCCESS`); the SQL is copied verbatim from the RPE repo (`rpe/sql/ingest-role.sql`, source commit
+  in its header).
+- `rpe-ingest` security group with Postgres, Redpanda, JWKS stub, DNS, ECR and S3 egress, Postgres and Redpanda
+  ingress rules, and a Prometheus scrape rule on the management port (9084).
+- `/rpe/razorpay-webhook-secret` SSM SecureString (`random_password`), readable by the `rpe-app-execution` role.
+- `ingest.rpe.internal` service discovery entry and an `rpe-ingest` Prometheus scrape job.
+- `ingest_security_group_id` output for the front-door slice.
+
+#### Documentation
+
+- ADR-0405 v1.1.0 (PROPOSED): the bootstrap mechanism is an init container.
+
+#### Known limitations
+
+- No ingress: the internal ALB and CloudFront VPC origin are not built yet, so the webhook is unreachable.
+- Redpanda on ECS has no SASL, so ingest connects to Kafka without a credential.
+- The Prometheus image must be rebuilt for the new scrape job to take effect.
+- The bootstrap is not race-safe; keep `desired_count` at 1 for ingest.
+- Terraform plan/apply not yet run for these resources; the bootstrap script was run against Postgres 16 only.
+
+### v1.2.0-lab — 2026-12-07
+
+#### Added
+
+- `rpe/ingest` ECR repository (immutable tags, scan on push, 7-day untagged expiry) for `rpe-ingest-service`.
+- `/rpe/ingest-db-password` SSM SecureString (`random_password`), readable by the `rpe-app-execution` role, for the
+  dedicated `ingest_role` login.
+
+#### Documentation
+
+- ADR-0405 (PROPOSED): dedicated ingest Postgres login; Kafka identity waits for broker auth. ADR-0403 scope
+  clarified (1.0.2); its decision is unchanged.
+- README documents the AWS infrastructure for RPE and ChaosForge.
+
+#### Known limitations
+
+- `ingest_role` is not created on ECS yet; the bootstrap step ships with the ingest ECS service (ADR-0405).
+- Redpanda on ECS has no SASL, so there is no ingest Kafka credential or ACL.
+- Terraform plan/apply not yet run for the new repository and parameter.
+- Limitations listed under `v1.1.0-lab` still apply.
+
 ### v1.1.0-lab — 2026-11-10
 
 Cumulative since `v1.0.0-lab`.

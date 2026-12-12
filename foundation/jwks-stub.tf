@@ -10,13 +10,8 @@ variable "jwks_stub_desired_count" {
 
 # ── Image ─────────────────────────────────────────────────────────────────
 
-resource "aws_ecr_repository" "jwks_stub" {
-  name                 = "platform/jwks-stub"
-  image_tag_mutability = "MUTABLE" # derived-from-upstream tag, same convention as observability/ and the data mirrors
-
-  image_scanning_configuration {
-    scan_on_push = true
-  }
+data "aws_ecr_repository" "jwks_stub" {
+  name = "platform/jwks-stub"
 }
 
 # ── Service discovery ─────────────────────────────────────────────────────
@@ -110,7 +105,7 @@ resource "aws_ecs_task_definition" "jwks_stub" {
 
   container_definitions = jsonencode([{
     name         = "jwks-stub"
-    image        = "${aws_ecr_repository.jwks_stub.repository_url}:1.27-alpine-idp1"
+    image        = "${data.aws_ecr_repository.jwks_stub.repository_url}:1.27-alpine-idp1"
     essential    = true
     portMappings = [{ containerPort = 80, protocol = "tcp" }]
 

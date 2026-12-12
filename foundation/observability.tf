@@ -17,14 +17,9 @@ variable "grafana_ingress_cidr" {
 
 # ── Images ────────────────────────────────────────────────────────────────
 
-resource "aws_ecr_repository" "observability" {
-  for_each             = toset(["prometheus", "grafana"])
-  name                 = "observability/${each.value}"
-  image_tag_mutability = "MUTABLE" # derived-from-upstream tags, same convention as the data mirrors
-
-  image_scanning_configuration {
-    scan_on_push = true
-  }
+data "aws_ecr_repository" "observability" {
+  for_each = toset(["prometheus", "grafana"])
+  name     = "observability/${each.value}"
 }
 
 # ── Service discovery ─────────────────────────────────────────────────────
@@ -313,7 +308,7 @@ resource "aws_ecs_task_definition" "prometheus" {
 
   container_definitions = jsonencode([{
     name      = "prometheus"
-    image     = "${aws_ecr_repository.observability["prometheus"].repository_url}:v2.55.1-obs2"
+    image     = "${data.aws_ecr_repository.observability["prometheus"].repository_url}:v2.55.1-obs2"
     essential = true
     # Compose-parity flags. TSDB is ephemeral task storage on purpose: 3d retention < session
     # length anyway, and destroy-per-session means history dies with the session regardless -
@@ -355,7 +350,7 @@ resource "aws_ecs_task_definition" "grafana" {
 
   container_definitions = jsonencode([{
     name         = "grafana"
-    image        = "${aws_ecr_repository.observability["grafana"].repository_url}:11.3.0-obs1"
+    image        = "${data.aws_ecr_repository.observability["grafana"].repository_url}:11.3.0-obs1"
     essential    = true
     portMappings = [{ containerPort = 3000, protocol = "tcp" }]
     environment = [
