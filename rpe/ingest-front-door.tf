@@ -1,15 +1,15 @@
-# Ingest front door (ADR-0406): CloudFront default domain -> VPC origin -> internal ALB -> ingest.
-# Everything here is off by default. No domain or ACM certificate is needed: the *.cloudfront.net
-# default certificate terminates TLS for Razorpay.
+# Ingest front door (ADR-0407): API Gateway HTTP API -> VPC link -> internal ALB -> ingest.
+# Everything here is off by default. No domain or ACM certificate is needed: the default
+# execute-api endpoint terminates TLS for Razorpay.
 
 variable "enable_ingest" {
-  description = "Default false. true builds the internal ALB, CloudFront VPC origin and distribution for the Razorpay webhook (ALB ~$16-20/mo while it exists; VPC origin can take ~15 min to deploy)."
+  description = "Default false. true builds the internal ALB, API Gateway VPC link and HTTP API for the Razorpay webhook (ALB ~$16-20/mo while it exists; API Gateway bills per request)."
   type        = bool
   default     = false
 }
 
 locals {
-  # CloudFront VPC origins are unsupported in use1-az3 (us-east-1). Keep the ALB out of it.
+  # API Gateway VPC links are unsupported in use1-az3 (us-east-1). Keep the ALB and the link out of it.
   ingest_alb_subnet_ids = [for id, s in data.aws_subnet.private : id if s.availability_zone_id != "use1-az3"]
 }
 
@@ -18,39 +18,39 @@ data "aws_subnet" "private" {
   id       = each.value
 }
 
-data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
-  count = var.enable_ingest ? 1 : 0
-  name  = "com.amazonaws.global.cloudfront.origin-facing"
-}
-
-data "aws_cloudfront_cache_policy" "caching_disabled" {
-  count = var.enable_ingest ? 1 : 0
-  name  = "Managed-CachingDisabled"
-}
-
-# Forwards every viewer header (X-Razorpay-Signature included) except Host. The body is always sent.
-data "aws_cloudfront_origin_request_policy" "all_viewer_except_host" {
-  count = var.enable_ingest ? 1 : 0
-  name  = "Managed-AllViewerExceptHostHeader"
-}
-
 # ── Security groups ─────────────────────────────────────────────────────
 
 resource "aws_security_group" "ingest_alb" {
   count       = var.enable_ingest ? 1 : 0
   name_prefix = "rpe-ingest-alb-"
   vpc_id      = local.vpc_id
-  description = "Internal ALB for rpe-ingest. Ingress only from CloudFront origin-facing prefix list."
+  description = "Internal ALB for rpe-ingest. Ingress only from the API Gateway VPC link SG."
 }
 
-# HTTP only: the hop runs over the private VPC-origin path, not the internet (ADR-0406).
-resource "aws_vpc_security_group_ingress_rule" "ingest_alb_from_cloudfront" {
-  count             = var.enable_ingest ? 1 : 0
-  security_group_id = aws_security_group.ingest_alb[0].id
-  prefix_list_id    = data.aws_ec2_managed_prefix_list.cloudfront_origin_facing[0].id
-  ip_protocol       = "tcp"
-  from_port         = 80
-  to_port           = 80
+resource "aws_security_group" "ingest_vpc_link" {
+  count       = var.enable_ingest ? 1 : 0
+  name_prefix = "rpe-ingest-vpclink-"
+  vpc_id      = local.vpc_id
+  description = "API Gateway VPC link for rpe-ingest. Egress only to the internal ALB."
+}
+
+# HTTP only: the hop runs over the VPC link inside the VPC, not the internet (ADR-0407).
+resource "aws_vpc_security_group_ingress_rule" "ingest_alb_from_vpc_link" {
+  count                        = var.enable_ingest ? 1 : 0
+  security_group_id            = aws_security_group.ingest_alb[0].id
+  referenced_security_group_id = aws_security_group.ingest_vpc_link[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 80
+  to_port                      = 80
+}
+
+resource "aws_vpc_security_group_egress_rule" "ingest_vpc_link_to_alb" {
+  count                        = var.enable_ingest ? 1 : 0
+  security_group_id            = aws_security_group.ingest_vpc_link[0].id
+  referenced_security_group_id = aws_security_group.ingest_alb[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = 80
+  to_port                      = 80
 }
 
 resource "aws_vpc_security_group_egress_rule" "ingest_alb_to_ingest" {
@@ -85,7 +85,7 @@ resource "aws_lb" "ingest" {
   lifecycle {
     precondition {
       condition     = length(local.ingest_alb_subnet_ids) >= 2
-      error_message = "An ALB needs subnets in two AZs, and CloudFront VPC origins do not support use1-az3. Fewer than two private subnets remain after excluding it."
+      error_message = "An ALB needs subnets in two AZs, and API Gateway VPC links do not support use1-az3. Fewer than two private subnets remain after excluding it."
     }
   }
 }
@@ -148,66 +148,54 @@ resource "aws_lb_listener_rule" "ingest_webhook" {
   }
 }
 
-# ── CloudFront ──────────────────────────────────────────────────────────
+# ── API Gateway ─────────────────────────────────────────────────────────
 
-resource "aws_cloudfront_vpc_origin" "ingest" {
-  count = var.enable_ingest ? 1 : 0
-
-  vpc_origin_endpoint_config {
-    name                   = "rpe-ingest"
-    arn                    = aws_lb.ingest[0].arn
-    http_port              = 80
-    https_port             = 443
-    origin_protocol_policy = "http-only"
-
-    origin_ssl_protocols {
-      items    = ["TLSv1.2"]
-      quantity = 1
-    }
-  }
+# VPC links are immutable: changing subnets or SGs replaces the link.
+resource "aws_apigatewayv2_vpc_link" "ingest" {
+  count              = var.enable_ingest ? 1 : 0
+  name               = "rpe-ingest"
+  security_group_ids = [aws_security_group.ingest_vpc_link[0].id]
+  subnet_ids         = local.ingest_alb_subnet_ids # same AZs as the ALB
 }
 
-resource "aws_cloudfront_distribution" "ingest" {
-  count           = var.enable_ingest ? 1 : 0
-  enabled         = true
-  comment         = "rpe-ingest Razorpay webhook (ADR-0406)"
-  http_version    = "http2"
-  is_ipv6_enabled = true
-  price_class     = "PriceClass_100"
+resource "aws_apigatewayv2_api" "ingest" {
+  count         = var.enable_ingest ? 1 : 0
+  name          = "rpe-ingest"
+  protocol_type = "HTTP"
+  description   = "Razorpay webhook edge for rpe-ingest (ADR-0407)"
+}
 
-  origin {
-    origin_id   = "ingest-alb"
-    domain_name = aws_lb.ingest[0].dns_name
+# HTTP_PROXY passes headers (X-Razorpay-Signature) and the raw body through unchanged.
+resource "aws_apigatewayv2_integration" "ingest" {
+  count                  = var.enable_ingest ? 1 : 0
+  api_id                 = aws_apigatewayv2_api.ingest[0].id
+  integration_type       = "HTTP_PROXY"
+  integration_method     = "ANY"
+  integration_uri        = aws_lb_listener.ingest_http[0].arn
+  connection_type        = "VPC_LINK"
+  connection_id          = aws_apigatewayv2_vpc_link.ingest[0].id
+  payload_format_version = "1.0"
+  timeout_milliseconds   = 10000 # Razorpay gives up at 5s
+}
 
-    vpc_origin_config {
-      vpc_origin_id            = aws_cloudfront_vpc_origin.ingest[0].id
-      origin_read_timeout      = 10 # Razorpay gives up at 5s
-      origin_keepalive_timeout = 5
-    }
-  }
+# Only this route exists; any other method or path gets a 404 from API Gateway.
+resource "aws_apigatewayv2_route" "ingest_webhook" {
+  count     = var.enable_ingest ? 1 : 0
+  api_id    = aws_apigatewayv2_api.ingest[0].id
+  route_key = "POST /webhooks/razorpay"
+  target    = "integrations/${aws_apigatewayv2_integration.ingest[0].id}"
+}
 
-  default_cache_behavior {
-    target_origin_id         = "ingest-alb"
-    viewer_protocol_policy   = "https-only" # webhooks do not follow redirects reliably
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    cache_policy_id          = data.aws_cloudfront_cache_policy.caching_disabled[0].id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer_except_host[0].id
-    compress                 = false # never touch the signed body
-  }
+resource "aws_apigatewayv2_stage" "ingest" {
+  count       = var.enable_ingest ? 1 : 0
+  api_id      = aws_apigatewayv2_api.ingest[0].id
+  name        = "$default" # no stage prefix in the URL
+  auto_deploy = true
 
-  restrictions {
-    geo_restriction {
-      restriction_type = "none"
-    }
-  }
-
-  viewer_certificate {
-    cloudfront_default_certificate = true
-  }
+  depends_on = [aws_apigatewayv2_route.ingest_webhook]
 }
 
 output "ingest_webhook_url" {
   description = "Razorpay webhook URL. Null until enable_ingest = true. Paste into the Razorpay dashboard together with /rpe/razorpay-webhook-secret."
-  value       = var.enable_ingest ? "https://${aws_cloudfront_distribution.ingest[0].domain_name}/webhooks/razorpay" : null
+  value       = var.enable_ingest ? "${aws_apigatewayv2_api.ingest[0].api_endpoint}/webhooks/razorpay" : null
 }

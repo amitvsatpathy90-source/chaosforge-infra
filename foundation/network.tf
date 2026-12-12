@@ -31,8 +31,8 @@ resource "aws_internet_gateway" "platform" {
 }
 
 # Public — the ALB only. ChaosForge's Edge Gateway is documented as the sole
-# public ingress (mtls-rules.md), apart from the optional RPE ingest webhook (ADR-0406), which
-# reaches an internal ALB through a CloudFront VPC origin. RPE's detection service has no HTTP
+# public ingress (mtls-rules.md), apart from the optional RPE ingest webhook (ADR-0407), which
+# reaches an internal ALB through an API Gateway VPC link. RPE's detection service has no HTTP
 # surface (confirmed against source — no @RestController in rpe-detection-service),
 # so RPE gets no public subnet presence at all.
 resource "aws_subnet" "public" {

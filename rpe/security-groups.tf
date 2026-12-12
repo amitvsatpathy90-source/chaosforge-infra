@@ -1,6 +1,6 @@
 # Bare SG shells, all rules as separate aws_vpc_security_group_*_rule resources (same style as
 # chaosforge/security-groups.tf). RPE has no public HTTP surface except the optional ingest
-# webhook (ADR-0406). Ports verified against source: detection 8080, triage 8081, relay 8082,
+# webhook (ADR-0407). Ports verified against source: detection 8080, triage 8081, relay 8082,
 # alert 8083, postgres 5432, redis 6379, redpanda 9092. Inter-service comms Kafka-only
 # (ADR-17) - no ingress between the four app SGs.
 

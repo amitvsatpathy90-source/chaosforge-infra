@@ -6,6 +6,31 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
+### v1.6.0-lab — 2026-12-11
+
+#### Changed
+
+- Ingest front door (`rpe/ingest-front-door.tf`) now uses an API Gateway HTTP API and a VPC link in front of the
+  internal ALB. The CloudFront VPC origin and distribution are removed. Still off by default behind `enable_ingest`.
+- The ALB security group admits only the VPC link security group on port 80 (was the CloudFront prefix list).
+- `ingest_webhook_url` is now the `execute-api` endpoint.
+
+#### Documentation
+
+- ADR-0407 (PROPOSED): API Gateway HTTP API, VPC link, internal ALB. Supersedes ADR-0406, whose CloudFront
+  distribution could not be created because the account is not verified for CloudFront.
+
+#### Verification
+
+- On AWS: unsigned POST returns 401, other routes 404; a signed test event and its resend both returned 200.
+
+#### Known limitations
+
+- Not verified: Razorpay accepting an `execute-api` URL, real Razorpay events, delivery to `payment.events`.
+- One `rpe-ingest` task stayed running after teardown and was stopped by hand; root cause unknown.
+- No WAF, no source-IP filtering and no throttling beyond account defaults; the HMAC signature is the only control.
+- The API ID, and so the webhook URL, changes if the API is destroyed; the Razorpay webhook must be re-registered.
+
 ### v1.5.0-lab — 2026-12-11
 
 #### Added

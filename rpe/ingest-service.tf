@@ -1,6 +1,6 @@
 # rpe-ingest-service on ECS (ADR-0405). Separate from rpe_app_services: it needs an init container,
 # a dedicated DB login, and its actuator on a management port (9084) apart from the webhook port.
-# Ingress, when enabled, comes from ingest-front-door.tf (internal ALB + CloudFront VPC origin).
+# Ingress, when enabled, comes from ingest-front-door.tf (internal ALB + API Gateway VPC link).
 
 locals {
   ingest_port            = 8084 # Razorpay webhook edge
@@ -129,7 +129,7 @@ resource "aws_ecs_service" "rpe_ingest" {
   deployment_minimum_healthy_percent = 0
   deployment_maximum_percent         = 100
 
-  # Attached only when the front door is on (ADR-0406). Grace covers the JVM and Flyway start.
+  # Attached only when the front door is on (ADR-0407). Grace covers the JVM and Flyway start.
   health_check_grace_period_seconds = var.enable_ingest ? 120 : null
 
   dynamic "load_balancer" {

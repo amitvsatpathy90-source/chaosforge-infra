@@ -235,13 +235,13 @@ gap, both by design, not drift:
   confirming JWT validation against the shared JWKS stub, gateway↔CP mTLS, and ADR-0528's
   absent/cross-tenant collapse all hold in AWS.
 - **Only the Edge Gateway is public by default (ADR-0511).** Control Plane, Execution Service, and
-  all of RPE have zero public ingress in this deployment, unless `enable_ingest` is on (ADR-0406):
-  that exposes only the RPE ingest webhook, through CloudFront and an internal ALB.
+  all of RPE have zero public ingress in this deployment, unless `enable_ingest` is on (ADR-0407):
+  that exposes only the RPE ingest webhook, through an API Gateway HTTP API and an internal ALB.
   `cf-smoke-test.json`'s tenant/rule-set/scenario *creation* steps and its AI-draft step cannot run
   against AWS via a URL+token swap alone: creation needs CP exposure (a real infra change, not
   attempted here), and AI drafting is permanently blocked since Ollama isn't deployed to AWS (see
   "Known deviations"). `rpe-actuator.json` is entirely local-only — RPE has no public IP at all,
-  even with `enable_ingest` on (the ingest webhook is reached through CloudFront and an internal ALB).
+  even with `enable_ingest` on (the ingest webhook is reached through API Gateway and an internal ALB).
 
 ## Cost model (Module 5.5 — the "no idle cost" contract)
 
