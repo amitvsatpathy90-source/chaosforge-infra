@@ -10,8 +10,8 @@ session after.
 This runbook exists because the finding that produced ADR-0404 came from reading code, and reading
 code is exactly what cannot prove a stack boots. The proof is here, at apply time.
 
-Apply order is a hard invariant: **foundation → rpe → chaosforge** (ADR-0401). Destroy is always a
-human action (cost-model.md rule 4).
+Apply order is a hard invariant: **bootstrap → registry → foundation → rpe → chaosforge** (ADR-0401,
+ADR-0408). Destroy is always a human action (cost-model.md rule 4).
 
 ---
 
@@ -53,12 +53,18 @@ grep -n "chaosforge.internal" ../chaosforge/docker/mtls/generate-certs.sh
 
 ---
 
-## Phase 1 — State backend + foundation
+## Phase 1 — State backend, registry, foundation
 
 ```bash
 # bootstrap — only if the state bucket does not exist yet
 cd bootstrap && terraform init && terraform apply
 # → note state_bucket_name; put bucket + region in each root's backend.hcl
+
+# registry — owns every ECR repo; apply before the roots that read them
+cd ../registry
+cp backend.hcl.example backend.hcl            # fill in bucket + region
+terraform init -backend-config=backend.hcl
+terraform apply
 
 # foundation — apply with an ADMIN identity, NOT the CI deploy role.
 # (Module 1 audit HIGH: the deploy role cannot create its own permissions-boundary policy or the
@@ -68,7 +74,7 @@ terraform init -backend-config=backend.hcl
 terraform apply \
   -var 'budget_alert_email=<you@example.com>' \
   -var 'github_repositories=["<org>/chaosforge","<org>/revenue-protection-engine"]'
-# desired counts stay 0 — creates infra + all foundation ECR repos, no compute spend.
+# desired counts stay 0 — creates infra, no compute spend.
 ```
 
 ---
@@ -233,11 +239,30 @@ cd ../chaosforge && terraform apply -var 'desired_count=1' <chaosforge vars…>
 
 ---
 
+## Phase 5b — Ingest front door (optional, ADR-0407)
+
+Needs the `rpe/ingest` image and the postgres mirror in ECR.
+
+```bash
+cd ../rpe && terraform apply -var 'desired_count=1' -var 'enable_ingest=true' <rpe vars…>
+terraform output -raw ingest_webhook_url
+aws ssm get-parameter --region us-east-1 --name /rpe/razorpay-webhook-secret \
+  --with-decryption --query Parameter.Value --output text
+```
+
+In the Razorpay dashboard (test mode), create a webhook with that URL and secret, event `payment.captured`.
+Set `notes.accountId` on test payments; unmappable events are stored `REJECTED` and not published.
+
+Keep `enable_ingest=true` on every later apply in this session. Dropping it destroys the front door, and a
+rebuilt API gets a new URL that must be re-registered. Run the README ingest smoke test next.
+
+---
+
 ## Phase 6 — Watch it settle (where ADR-0404's fix is proven)
 
 ```bash
 aws logs tail /platform/jwks-stub --follow --since 5m
-for s in detection relay alert triage; do aws logs tail /rpe/$s --since 5m & done
+for s in ingest detection relay alert triage; do aws logs tail /rpe/$s --since 5m & done
 for s in edge-gateway control-plane execution-service; do aws logs tail /chaosforge/$s --since 5m & done
 ```
 
@@ -267,7 +292,15 @@ for s in edge-gateway control-plane execution-service; do aws logs tail /chaosfo
 cd chaosforge  && terraform destroy <vars…>
 cd ../rpe       && terraform destroy <vars…>
 cd ../foundation && terraform destroy <vars…>
-# survives by design: S3 state (pennies), ECR images (~$1/mo). EFS is wiped — no data is durable.
+# never destroy registry/ or bootstrap/: images and state persist
+# EFS is wiped, no data is durable
+```
+
+Then confirm no task survived (one `rpe-ingest` task once did; root cause unknown):
+
+```bash
+aws ecs list-tasks --region us-east-1 --cluster chaosforge-platform   # expect empty or ClusterNotFound
+aws ecs stop-task --region us-east-1 --cluster chaosforge-platform --task <task-arn>
 ```
 
 ---
@@ -291,3 +324,4 @@ cd ../foundation && terraform destroy <vars…>
 | 1.2 | 2026-09-20 | Added "Confirmed on the live run"; `chaosforge-mtls-material` uid 1000 → 1001 (table, chown); machine paths → relative. |
 | 1.3 | 2026-11-10 | Status wording; added repeat-session checks; table/line reflow.                                                         |
 | 1.4 | 2026-11-10 | Sharp edge #1 corrected to uid 1001 / 65534 (missed in 1.2); revision history added.                                    |
+| 1.5 | 2026-12-12 | Added `registry` apply (ADR-0408), ingest Phase 5b, ingest logs, post-destroy task check.                               |

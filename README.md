@@ -8,7 +8,7 @@ demo/benchmark run, tear it down after. See `foundation/budgets.tf` for the cost
 
 ## What this is
 
-The AWS infrastructure layer for RPE and ChaosForge. Three Terraform roots (`foundation/` → `rpe/` →
+The AWS infrastructure layer for RPE and ChaosForge. Four Terraform roots (`registry/` → `foundation/` → `rpe/` →
 `chaosforge/`) plus a one-time bootstrap root, each with its own state, no cyclic dependencies and a
 documented apply order. ECS Fargate for compute; EFS for stateful services; Cloud Map for service
 discovery; private VPC endpoints for ECR, logs and secrets traffic. GitHub Actions authenticates via
@@ -34,16 +34,17 @@ context, alternatives, consequences, and references.
 
 ```
 bootstrap/    one-time, local state — creates the S3 bucket everything else uses as a backend
+registry/     long-lived ECR repositories, never destroyed with a session (ADR-0408)
 foundation/   VPC-independent account baseline: IAM OIDC deploy role, budget/cost alarm
 chaosforge/   chaosforge's AWS resources (own state file)
 rpe/          revenue-protection-engine's AWS resources (own state file)
 ```
 
-Each of `foundation/`, `chaosforge/`, `rpe/` is an independent Terraform root with its own state
+Each of `registry/`, `foundation/`, `chaosforge/`, `rpe/` is an independent Terraform root with its own state
 file — a bad `apply` in one can't corrupt another. `chaosforge/` and `rpe/` read `foundation/`'s
 outputs via `terraform_remote_state`, never write to it.
 
-**Apply order is `foundation` → `rpe` → `chaosforge`, not alphabetical, and not arbitrary.** The
+**Apply order is `registry` → `foundation` → `rpe` → `chaosforge`, not alphabetical, and not arbitrary.** The
 ChaosForge→RPE steady-state-probe security group rule is one relationship, and **both halves are
 declared in `chaosforge/security-groups.tf`** — the egress on chaosforge's execution-service SG, and
 the ingress on RPE's detection SG (attached by id). `chaosforge/` takes RPE's detection SG ID as a **plain variable**;
@@ -76,6 +77,11 @@ terraform init
 terraform apply                       # creates the state bucket; state stays LOCAL, on purpose
 terraform output state_bucket_name    # copy this value
 
+cd ../registry
+cp backend.hcl.example backend.hcl             # fill in the same bucket name
+terraform init -backend-config=backend.hcl
+terraform apply
+
 cd ../foundation
 terraform init -backend-config=<(echo "bucket = \"<state-bucket-name>\"") -backend-config=<(echo "region = \"us-east-1\"")
 # or: cp backend.hcl.example backend.hcl, fill it in, then `terraform init -backend-config=backend.hcl`
@@ -97,7 +103,7 @@ terraform init -backend-config=backend.hcl
 terraform apply
 ```
 
-### One-time image pushes (after first apply — the repos must exist first)
+### One-time image pushes (after the `registry` apply — the repos must exist first)
 
 The task definitions pull ONLY from private ECR (through the VPC endpoints — there is no NAT by
 default, so a task literally cannot reach Docker Hub). Populate the mirrors once per image-version
@@ -206,7 +212,7 @@ Three workflows, one per repo, each owning what that repo owns:
 - **rpe `ci.yml`** — matrix `mvn -f <svc>/pom.xml verify` (four independent builds, matching ADR-17
   §3.5's no-reactor-aggregation rule); on main, builds/pushes the four images using each service's
   existing self-contained Dockerfile.
-- **infra `terraform.yml`** — `fmt -check` + `terraform validate` on all four roots, Conftest policy tests, and
+- **infra `terraform.yml`** — `fmt -check` + `terraform validate` on all five roots, Conftest policy tests, and
   source-HCL policy gates for S3 egress and EC2 security-group description constraints. **No plan or apply in CI,
   deliberately**: apply-on-merge would create billable infrastructure unprompted (anti-goal of the cost model), and plan
   would need tfvars secrets duplicated into GitHub for a one-operator lab whose applies happen locally. The offline
@@ -243,6 +249,24 @@ gap, both by design, not drift:
   "Known deviations"). `rpe-actuator.json` is entirely local-only — RPE has no public IP at all,
   even with `enable_ingest` on (the ingest webhook is reached through API Gateway and an internal ALB).
 
+### Ingest smoke test (`enable_ingest = true`)
+
+```bash
+URL=$(terraform -chdir=rpe output -raw ingest_webhook_url)
+SECRET=$(aws ssm get-parameter --region us-east-1 --name /rpe/razorpay-webhook-secret \
+  --with-decryption --query Parameter.Value --output text)
+BODY='{"event":"smoke.test"}'   # stored IGNORED, never published to Kafka
+SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $NF}')
+
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL" -d "$BODY"   # expect 401
+for i in 1 2; do                                                    # expect 200, 200 (duplicate)
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$URL" -d "$BODY" \
+    -H "X-Razorpay-Signature: $SIG" -H 'X-Razorpay-Event-Id: smoke-1'
+done
+```
+
+This checks the edge, signature and inbox only, not delivery to `payment.events`.
+
 ## Cost model (Module 5.5 — the "no idle cost" contract)
 
 Running everything (all 13 services, both systems) costs **~$0.30/hour** of Fargate. Idle cost is
@@ -255,6 +279,7 @@ the enemy, and the defaults now hold it near zero:
 | Lab JWKS stub (both systems' JWT decoders) | `jwks_stub_desired_count = 0`                                                             | $0 (reuses the observability Cloud Map zone) | +~$0.02/hr; raise to 1 so tokens validate (ADR-0404) |
 | NAT Gateway                                | `enable_nat_gateway = false`                                                              | $0                                           | +~$0.05/hr if enabled (only for real OpenAI triage)  |
 | ALB                                        | `enable_alb = false` (gateway gets a session public IP, scoped to `gateway_ingress_cidr`) | $0                                           | +~$0.03/hr if enabled; requires a free ACM cert      |
+| Ingest front door (ALB + API Gateway)      | `enable_ingest = false`                                                                   | $0                                           | ALB ~$16-20/mo while it exists; API per request      |
 | Secrets                                    | SSM SecureString (was Secrets Manager)                                                    | $0                                           | $0                                                   |
 | VPC interface endpoints (4, single-AZ)     | exist while applied                                                                       | ~$29/mo if left standing                     | ~$0.03/hr                                            |
 | EFS, Cloud Map zones, ECR storage          | exist while applied                                                                       | ~$2-3/mo                                     | same                                                 |

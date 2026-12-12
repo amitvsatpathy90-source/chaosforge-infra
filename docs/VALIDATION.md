@@ -36,13 +36,13 @@ Cosmetic only. Use `-check` instead of `-diff` to verify without modifying.
 ## 2. Validate every root
 
 ```bash
-for root in bootstrap foundation chaosforge rpe; do
+for root in bootstrap registry foundation rpe chaosforge; do
   terraform -chdir="$root" init -backend=false -input=false >/dev/null &&
   terraform -chdir="$root" validate
 done
 ```
 
-Expected: `Success! The configuration is valid.` for all four roots.
+Expected: `Success! The configuration is valid.` for all five roots.
 
 `validate` does not require variable values, does not resolve `terraform_remote_state`, and does
 not execute `archive_file`. A failure names the file and line — fix and re-run that root only.
@@ -108,7 +108,7 @@ input.
 
 - Runtime correctness (e.g., a syntactically valid security-group rule on the wrong port)
 - Cross-root wiring — `terraform_remote_state` only resolves at `plan`/`apply`, in order
-  `foundation → rpe → chaosforge`
+  `registry → foundation → rpe → chaosforge`
 - AWS-side reality — IAM sufficiency, ECR image existence, EFS mounts, mTLS handshakes
 - The Apicurio registration request shape, without a live instance (§4)
 

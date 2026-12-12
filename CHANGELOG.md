@@ -6,6 +6,19 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
+### v1.7.0-lab — 2026-12-12
+
+#### Changed
+
+- A new `registry/` root owns all 17 ECR repositories and lifecycle policies; `foundation`, `rpe` and `chaosforge`
+  read them through data sources. Apply order is now `bootstrap`, `registry`, `foundation`, `rpe`, `chaosforge`.
+  Session destroys no longer touch repositories or images.
+
+#### Documentation
+
+- ADR-0408 (PROPOSED): ECR repositories in a separate `registry/` root.
+- Registry apply step, ingest front-door phase, post-destroy task check and ingest smoke test.
+
 ### v1.6.0-lab — 2026-12-11
 
 #### Changed
