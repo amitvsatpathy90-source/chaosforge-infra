@@ -48,7 +48,7 @@ resource "aws_ecs_task_definition" "rpe_ingest" {
     {
       # Init container: reuses the mirrored postgres image for psql. Exits 0 or the task fails.
       name                   = "ingest-bootstrap"
-      image                  = "${aws_ecr_repository.data_mirror["postgres"].repository_url}:16.3"
+      image                  = "${data.aws_ecr_repository.data_mirror["postgres"].repository_url}:16.3"
       essential              = false
       user                   = "999:999"
       readonlyRootFilesystem = true
@@ -75,7 +75,7 @@ resource "aws_ecs_task_definition" "rpe_ingest" {
     },
     {
       name                   = "ingest"
-      image                  = "${aws_ecr_repository.app["ingest"].repository_url}:${var.image_tag}"
+      image                  = "${data.aws_ecr_repository.app["ingest"].repository_url}:${var.image_tag}"
       essential              = true
       user                   = "1000:1000" # same hardening as rpe_app (E5)
       readonlyRootFilesystem = true

@@ -12,6 +12,7 @@ here instead of duplicating this table.
 | ADR-0405 | `rpe-ingest-service` uses a dedicated Postgres login (`ingest_role`); Kafka identity waits for broker auth (PROPOSED)               | [ADR-0405](ADR-0405.md) |
 | ADR-0406 | Ingest front door: CloudFront default domain, VPC origin, internal ALB (SUPERSEDED by ADR-0407)                                     | [ADR-0406](ADR-0406.md) |
 | ADR-0407 | Ingest front door: API Gateway HTTP API, VPC link, internal ALB (PROPOSED)                                                          | [ADR-0407](ADR-0407.md) |
+| ADR-0408 | ECR repositories live in a separate `registry/` root (PROPOSED)                                                                     | [ADR-0408](ADR-0408.md) |
 
 ---
 
@@ -28,3 +29,4 @@ here instead of duplicating this table.
 | 2026-12-08 | ADR-0406 (PROPOSED) added: ingest front door                                                 |
 | 2026-12-11 | ADR-0406 superseded by ADR-0407: CloudFront distribution blocked by account verification     |
 | 2026-12-11 | ADR-0407 (PROPOSED) added: ingest front door on API Gateway                                  |
+| 2026-12-12 | ADR-0408 (PROPOSED) added: ECR registry root                                                 |

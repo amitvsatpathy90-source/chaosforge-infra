@@ -36,7 +36,7 @@ resource "aws_cloudwatch_log_group" "rpe" {
 locals {
   rpe_data_containers = {
     postgres = {
-      image       = "${aws_ecr_repository.data_mirror["postgres"].repository_url}:16.3"
+      image       = "${data.aws_ecr_repository.data_mirror["postgres"].repository_url}:16.3"
       cpu         = 256
       memory      = 512
       port        = 5432
@@ -47,7 +47,7 @@ locals {
       mount_path  = "/var/lib/postgresql/data"
     }
     redis = {
-      image       = "${aws_ecr_repository.data_mirror["redis"].repository_url}:7.2.5"
+      image       = "${data.aws_ecr_repository.data_mirror["redis"].repository_url}:7.2.5"
       cpu         = 256
       memory      = 512
       port        = 6379
@@ -58,7 +58,7 @@ locals {
       mount_path  = "/data" # AOF persistence — matches local; protects Welford/dedup state across a mid-session task restart
     }
     redpanda = {
-      image  = "${aws_ecr_repository.data_mirror["redpanda"].repository_url}:v24.1.11"
+      image  = "${data.aws_ecr_repository.data_mirror["redpanda"].repository_url}:v24.1.11"
       cpu    = 512
       memory = 1024
       port   = 9092
@@ -170,7 +170,7 @@ locals {
 
   rpe_app_services = {
     detection = {
-      image  = "${aws_ecr_repository.app["detection"].repository_url}:${var.image_tag}"
+      image  = "${data.aws_ecr_repository.app["detection"].repository_url}:${var.image_tag}"
       cpu    = 512
       memory = 1024
       port   = 8080
@@ -190,7 +190,7 @@ locals {
       secrets = concat(local.rpe_oauth_secrets, local.rpe_db_secrets)
     }
     relay = {
-      image  = "${aws_ecr_repository.app["relay"].repository_url}:${var.image_tag}"
+      image  = "${data.aws_ecr_repository.app["relay"].repository_url}:${var.image_tag}"
       cpu    = 256
       memory = 512
       port   = 8082
@@ -203,7 +203,7 @@ locals {
       secrets = concat(local.rpe_oauth_secrets, local.rpe_db_secrets)
     }
     alert = {
-      image  = "${aws_ecr_repository.app["alert"].repository_url}:${var.image_tag}"
+      image  = "${data.aws_ecr_repository.app["alert"].repository_url}:${var.image_tag}"
       cpu    = 256
       memory = 512
       port   = 8083
@@ -215,7 +215,7 @@ locals {
       secrets = concat(local.rpe_oauth_secrets, local.rpe_db_secrets)
     }
     triage = {
-      image  = "${aws_ecr_repository.app["triage"].repository_url}:${var.image_tag}"
+      image  = "${data.aws_ecr_repository.app["triage"].repository_url}:${var.image_tag}"
       cpu    = 512
       memory = 1024
       port   = 8081

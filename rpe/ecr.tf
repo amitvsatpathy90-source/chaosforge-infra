@@ -1,47 +1,17 @@
-# Same reasoning as chaosforge/ecr.tf: app images need a private repo
-# regardless (built from this codebase); data-layer images are mirrored to
-# avoid Docker Hub's anonymous pull-rate limit on an on-demand workload
-# that recreates tasks every session.
-
+# Repositories are owned by registry/ (ADR-0408); this root only reads them.
+# Image pushes are done by CI or a documented manual step.
 locals {
   rpe_app_images  = ["detection", "relay", "alert", "triage", "ingest"]
   rpe_data_images = ["postgres", "redis", "redpanda"]
 }
 
-resource "aws_ecr_repository" "app" {
-  for_each             = toset(local.rpe_app_images)
-  name                 = "rpe/${each.value}"
-  image_tag_mutability = "IMMUTABLE"
-
-  image_scanning_configuration {
-    scan_on_push = true
-  }
+data "aws_ecr_repository" "app" {
+  for_each = toset(local.rpe_app_images)
+  name     = "rpe/${each.value}"
 }
 
-resource "aws_ecr_repository" "data_mirror" {
-  for_each             = toset(local.rpe_data_images)
-  name                 = "rpe/mirror/${each.value}"
-  image_tag_mutability = "MUTABLE"
-
-  image_scanning_configuration {
-    scan_on_push = true
-  }
+data "aws_ecr_repository" "data_mirror" {
+  for_each = toset(local.rpe_data_images)
+  name     = "rpe/mirror/${each.value}"
 }
 
-resource "aws_ecr_lifecycle_policy" "untagged_cleanup" {
-  for_each   = merge(aws_ecr_repository.app, aws_ecr_repository.data_mirror)
-  repository = each.value.name
-  policy = jsonencode({
-    rules = [{
-      rulePriority = 1
-      description  = "Expire untagged images after 7 days"
-      selection = {
-        tagStatus   = "untagged"
-        countType   = "sinceImagePushed"
-        countUnit   = "days"
-        countNumber = 7
-      }
-      action = { type = "expire" }
-    }]
-  })
-}

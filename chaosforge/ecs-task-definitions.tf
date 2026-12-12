@@ -18,7 +18,7 @@ locals {
     postgres = {
       # Derived image bakes init-databases.sql (else CP/Exec crashloop, no bind-mount on Fargate).
       # Single-host Fargate memory limit boundary.
-      image       = "${aws_ecr_repository.data_mirror["postgres"].repository_url}:16.4-alpine-cf1"
+      image       = "${data.aws_ecr_repository.data_mirror["postgres"].repository_url}:16.4-alpine-cf1"
       cpu         = 256
       memory      = 512
       port        = 5432
@@ -31,7 +31,7 @@ locals {
       mount_path  = "/var/lib/postgresql/data"
     }
     redis = {
-      image       = "${aws_ecr_repository.data_mirror["redis"].repository_url}:7.4-alpine"
+      image       = "${data.aws_ecr_repository.data_mirror["redis"].repository_url}:7.4-alpine"
       cpu         = 256
       memory      = 512
       port        = 6379
@@ -45,7 +45,7 @@ locals {
       mount_path = null
     }
     redpanda = {
-      image  = "${aws_ecr_repository.data_mirror["redpanda"].repository_url}:v24.2.7"
+      image  = "${data.aws_ecr_repository.data_mirror["redpanda"].repository_url}:v24.2.7"
       cpu    = 512
       memory = 1024
       port   = 9092
@@ -153,7 +153,7 @@ locals {
 
   chaosforge_app_services = {
     edge-gateway = {
-      image  = "${aws_ecr_repository.app["edge-gateway"].repository_url}:${var.image_tag}"
+      image  = "${data.aws_ecr_repository.app["edge-gateway"].repository_url}:${var.image_tag}"
       cpu    = 512
       memory = 1024
       port   = 8080
@@ -182,7 +182,7 @@ locals {
       needs_mtls_mount = true
     }
     control-plane = {
-      image  = "${aws_ecr_repository.app["control-plane"].repository_url}:${var.image_tag}"
+      image  = "${data.aws_ecr_repository.app["control-plane"].repository_url}:${var.image_tag}"
       cpu    = 1024
       memory = 2048
       port   = 8081
@@ -210,7 +210,7 @@ locals {
       needs_mtls_mount = true
     }
     execution-service = {
-      image  = "${aws_ecr_repository.app["execution-service"].repository_url}:${var.image_tag}"
+      image  = "${data.aws_ecr_repository.app["execution-service"].repository_url}:${var.image_tag}"
       cpu    = 1024
       memory = 2048
       port   = 8082
