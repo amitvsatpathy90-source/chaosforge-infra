@@ -267,6 +267,8 @@ done
 
 This checks the edge, signature and inbox only, not delivery to `payment.events`.
 
+Per-request status is in CloudWatch Logs group `/apigw/rpe-ingest`.
+
 ## Cost model (Module 5.5 — the "no idle cost" contract)
 
 Running everything (all 13 services, both systems) costs **~$0.30/hour** of Fargate. Idle cost is

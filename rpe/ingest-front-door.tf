@@ -186,11 +186,32 @@ resource "aws_apigatewayv2_route" "ingest_webhook" {
   target    = "integrations/${aws_apigatewayv2_integration.ingest[0].id}"
 }
 
+# Edge access log: the only record of rejected webhooks' status.
+resource "aws_cloudwatch_log_group" "ingest_api" {
+  count             = var.enable_ingest ? 1 : 0
+  name              = "/apigw/rpe-ingest"
+  retention_in_days = local.rpe_log_retention_days
+}
+
 resource "aws_apigatewayv2_stage" "ingest" {
   count       = var.enable_ingest ? 1 : 0
   api_id      = aws_apigatewayv2_api.ingest[0].id
   name        = "$default" # no stage prefix in the URL
   auto_deploy = true
+
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.ingest_api[0].arn
+    # No source IP, headers or body: metadata only.
+    format = jsonencode({
+      requestId     = "$context.requestId"
+      time          = "$context.requestTime"
+      route         = "$context.routeKey"
+      status        = "$context.status"
+      backendStatus = "$context.integrationStatus"
+      latencyMs     = "$context.integrationLatency"
+      agent         = "$context.identity.userAgent"
+    })
+  }
 
   depends_on = [aws_apigatewayv2_route.ingest_webhook]
 }

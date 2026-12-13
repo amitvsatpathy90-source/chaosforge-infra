@@ -256,6 +256,9 @@ Set `notes.accountId` on test payments; unmappable events are stored `REJECTED` 
 Keep `enable_ingest=true` on every later apply in this session. Dropping it destroys the front door, and a
 rebuilt API gets a new URL that must be re-registered. Run the README ingest smoke test next.
 
+Check each delivery's status with `aws logs tail /apigw/rpe-ingest --since 15m`.
+Export needed lines before destroy; the log group is removed with the front door.
+
 ---
 
 ## Phase 6 — Watch it settle (where ADR-0404's fix is proven)

@@ -19,6 +19,11 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 - ADR-0408 (PROPOSED): ECR repositories in a separate `registry/` root.
 - Registry apply step, ingest front-door phase, post-destroy task check and ingest smoke test.
 
+#### Verification
+
+- AWS (2026-12-13 13:34 UTC): Razorpay test webhook returned 200; ingest published 1 row to Kafka.
+- Correlated by timestamp only. Detection consumption not verified.
+
 ### v1.6.0-lab — 2026-12-11
 
 #### Changed
