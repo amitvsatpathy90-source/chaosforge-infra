@@ -117,7 +117,8 @@ locals {
   # data-tier SGs previously had no egress at all, not even DNS/ECR.
   all_task_security_groups = merge(
     local.rpe_task_security_groups,
-    { for k, v in local.rpe_stateful_services : k => v.sg_id }
+    { for k, v in local.rpe_stateful_services : k => v.sg_id },
+    { verify = aws_security_group.verify.id } # ECR, S3, DNS, endpoint egress
   )
 }
 

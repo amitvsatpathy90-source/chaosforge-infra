@@ -8,6 +8,12 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ### v1.7.0-lab — 2026-12-12
 
+#### Added
+
+- API Gateway access logging for the ingest front door (`/apigw/rpe-ingest`), no source IP or payload.
+  Not yet applied on AWS from Terraform.
+- One-off in-VPC verification task for k6 runs (`rpe/verify.tf`, `rpe/verify/`); not yet run on AWS.
+
 #### Changed
 
 - A new `registry/` root owns all 17 ECR repositories and lifecycle policies; `foundation`, `rpe` and `chaosforge`
