@@ -233,7 +233,7 @@ Not every locally-testable endpoint is reachable once deployed — two structura
 gap, both by design, not drift:
 
 - **Actuator is split from the public API on chaosforge's Edge Gateway.** `application.yml` moves
-  health/info/prometheus off the public port to `9080` (SEC-04); the public port (`8080`, or `443`
+  health/info/prometheus off the public port to `9080`; the public port (`8080`, or `443`
   in ALB mode) serves only the gateway's own routes. `GET /actuator/health` will not respond on the
   public address — that's the point, not a bug. Only `ScenarioProxyController`'s two routes (`GET
   /v1/scenarios/{id}`, `POST /v1/scenarios/{id}:run`) are gateway-proxied and externally reachable;
@@ -248,6 +248,8 @@ gap, both by design, not drift:
   attempted here), and AI drafting is permanently blocked since Ollama isn't deployed to AWS (see
   "Known deviations"). `rpe-actuator.json` is entirely local-only — RPE has no public IP at all,
   even with `enable_ingest` on (the ingest webhook is reached through API Gateway and an internal ALB).
+- To check a k6 run from inside the VPC, see [Verify a k6 run](docs/runbooks/apply-session.md#verify-a-k6-run-optional)
+  in the apply-session runbook. Not yet run on AWS.
 
 ### Ingest smoke test (`enable_ingest = true`)
 
@@ -410,10 +412,10 @@ visible without reading every `.tf` file:
   to bootstrap. The per-service-role hardening remains real — in the k8s topology, where it lives.
 - **One shared lab JWKS stub serves both systems (ADR-0404).** Both systems' JWKS SSM parameters
   once held `" "` (a single space, since SSM rejects `""`), believed to mean "unset, fail closed."
-  It didn't: every resource-server decoder is built via
+  It didn't. Every resource-server decoder is built via
   `NimbusJwtDecoder`/`NimbusReactiveJwtDecoder.withJwkSetUri(...)`, whose builder calls
-  `Assert.hasText` — and `StringUtils.hasText(" ") == false` — so the space threw at bean
-  construction and crashlooped six app services (RPE ×4, chaosforge gateway + CP) rather than
+  `Assert.hasText`. Because `StringUtils.hasText(" ") == false`, the space threw at bean
+  construction. That crashlooped six app services (RPE ×4, chaosforge gateway + CP) rather than
   401-ing. No test caught it: the decoder is gated `@ConditionalOnWebApplication(REACTIVE)` and the
   suites boot `webEnvironment = NONE`. Now a single nginx Fargate task in `foundation/` serves a
   merged JWK Set (`rpe-lab-1` + `chaosforge-lab-1`, each decoder picking its own by `kid`) at
@@ -422,14 +424,15 @@ visible without reading every `.tf` file:
   still boot and 401 — the fail-closed posture originally intended. Issuer/audience stay
   byte-identical to local (opaque exact-match strings, never dereferenced); only the JWKS URL
   drifts. A real IdP (Cognito/Keycloak) is a two-value change if the lab posture ever needs more.
-- **Module 5.5 audit fixes (breakage class — each would have failed the first real session):** (1)
-  chaosforge postgres now uses a derived image baking in `init-databases.sql` — Module 4's task
-  definition mounted nothing, so `chaosforge_cp`/`chaosforge_exec` were never created and CP/Exec
-  would crashloop; (2) `generate-certs.sh` (chaosforge repo) now adds `<svc>.chaosforge.internal`
-  SANs — pre-fix certs fail mTLS hostname verification against Cloud Map DNS (mtls-design.md §8
-  called this; the task defs used the Cloud Map names without the regen); (3) both systems' task
-  roles now hold `elasticfilesystem:ClientMount/ClientWrite` — every EFS volume mounts with `iam =
-  ENABLED` and no permission had been granted.
+- **Module 5.5 audit fixes (breakage class — each would have failed the first real session):**
+    1. chaosforge postgres now uses a derived image baking in `init-databases.sql`. Module 4's task
+       definition mounted nothing, so `chaosforge_cp`/`chaosforge_exec` were never created and
+       CP/Exec would crashloop.
+    2. `generate-certs.sh` (chaosforge repo) now adds `<svc>.chaosforge.internal` SANs. Pre-fix certs
+       fail mTLS hostname verification against Cloud Map DNS (mtls-design.md §8 called this; the task
+       defs used the Cloud Map names without the regen).
+    3. Both systems' task roles now hold `elasticfilesystem:ClientMount/ClientWrite`. Every EFS
+       volume mounts with `iam = ENABLED` and no permission had been granted.
 - **Module 5.5 cost hardening:** Secrets Manager → free SSM SecureString everywhere (also removes
   the deletion-recovery-window snag that fought destroy-per-session); NAT Gateway default-off (its
   Module 4 justification went stale the moment ECR mirrors existed — triage degrades per ADR-15 §9

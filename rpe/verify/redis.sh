@@ -1,4 +1,5 @@
-# Waits until detection has counted every accepted event of the run.
+# V3: detection counted every accepted event.
+# Env: RUN_ID, ACCOUNTS, ACCEPTED. Exit: 0 pass, 1 fail, 2 bad input.
 set -u
 case "$RUN_ID" in ''|*[!A-Za-z0-9]*) echo "FAIL invalid RUN_ID"; exit 2;; esac
 for v in "$ACCOUNTS" "$ACCEPTED"; do

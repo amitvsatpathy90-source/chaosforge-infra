@@ -1,4 +1,5 @@
-# Waits for all consumer groups to drain, then checks the DLTs.
+# V4: consumer groups drained. DLT: dead-letter topics empty.
+# Exit: 0 pass, 1 fail.
 set -u
 B="brokers=redpanda.rpe.internal:9092"
 rc=0
@@ -19,6 +20,8 @@ for g in rpe-payment-consumer rpe-alert-consumer rpe-triage-agent; do
   done
 done
 
+# Counts all retained records, including earlier runs.
+# Column positions assume replication factor 1; otherwise fails.
 for t in payment.events.DLT payment.alerts.DLT payment.alerts.triage.DLT; do
   n=""   # stays empty if rpk fails
   if raw=$(timeout 10 rpk -X "$B" topic describe -p "$t"); then
@@ -27,9 +30,6 @@ for t in payment.events.DLT payment.alerts.DLT payment.alerts.triage.DLT; do
       h && $1 ~ /^[0-9]+$/ { if ($5 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/) bad=1; s+=$6-$5; p++ }
       END { if (p && !bad) print s+0 }')
   fi
-    $1=="PARTITION" {h=1; next}
-    h && $1 ~ /^[0-9]+$/ { if ($5 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/) bad=1; s+=$6-$5; p++ }
-    END { if (p && !bad) print s+0 }')
   if [ "$n" = "0" ]; then echo "PASS DLT $t empty"
   else echo "FAIL DLT $t: ${n:-<unreadable>}"; rc=1; fi
 done

@@ -1,11 +1,12 @@
-# One-off, in-VPC verification of a single k6 run. No service; started by run-task.
-
+# One-off, read-only check of one k6 run, from inside the VPC.
+# Apply only creates the definition; an operator starts each run.
 resource "aws_security_group" "verify" {
   name_prefix = "rpe-verify-"
   vpc_id      = local.vpc_id
   description = "rpe verification task. No ingress."
 }
 
+# Data ports opened to this task only.
 locals {
   verify_targets = {
     postgres = { sg = aws_security_group.postgres.id, port = 5432 }
@@ -37,6 +38,9 @@ resource "aws_cloudwatch_log_group" "verify" {
   retention_in_days = local.rpe_log_retention_days
 }
 
+# Order: redis, redpanda, postgres. Order enforced by COMPLETE, not success.
+# A failed check never hides later ones; run-verify.sh reads exit codes.
+# Uses the rpe database login; queries are SELECT only.
 resource "aws_ecs_task_definition" "verify" {
   family                   = "rpe-verify"
   requires_compatibilities = ["FARGATE"]
@@ -72,6 +76,7 @@ resource "aws_ecs_task_definition" "verify" {
   ])
 }
 
+# Inputs for run-task, read by run-verify.sh.
 output "verify_cluster_name" {
   value = data.terraform_remote_state.foundation.outputs.ecs_cluster_name
 }

@@ -261,6 +261,50 @@ Export needed lines before destroy; the log group is removed with the front door
 
 ---
 
+## Verify a k6 run (optional)
+
+Checks one k6 run from inside the VPC. You approve each step.
+
+| Step  | You do                                                  | Continue only if              |
+|-------|---------------------------------------------------------|-------------------------------|
+| Plan  | `terraform plan` in `rpe/` with the session's variables | Changes match what you expect |
+| Apply | `terraform apply` with the same variables               | Apply succeeds                |
+| Run   | Command below, after k6 has written its result file     | `RESULT: PASS`                |
+| Keep  | Save the output and result file                         | Saved before teardown         |
+
+```bash
+export AWS_REGION=us-east-1
+rpe/verify/run-verify.sh <path-to-result>.json
+```
+
+### Reading a failure
+
+| Output                     | Meaning                                  | Look at                               |
+|----------------------------|------------------------------------------|---------------------------------------|
+| `K1`                       | k6 had failures or dropped iterations    | Result file, `/apigw/rpe-ingest` logs |
+| `V1`, `V2`                 | Inbox rows missing, extra or unpublished | `/rpe/ingest` logs                    |
+| `V3`                       | Detection did not count every event      | `/rpe/detection` logs                 |
+| `V4`                       | A consumer group did not drain           | Logs of the named service             |
+| `DLT`                      | Records present or topic unreadable      | Topic contents, including older runs  |
+| `V5`, `V6`                 | The run raised alerts                    | `/rpe/detection`, `/rpe/alert` logs   |
+| `exit=None`                | Container never started                  | ECS task stopped reason               |
+| `run-task started nothing` | No task was created                      | Network settings, capacity            |
+
+V4 groups share one deadline, so later groups get little time after an earlier timeout.
+
+### Prove it can fail
+
+Before trusting a pass, set the detection service to 0 tasks, run k6, then verify.
+Expect `V3` and `V4 rpe-payment-consumer` to fail. Restore the service afterwards.
+Draining the backlog counts this run's events; use a new run for the baseline.
+
+### Not yet verified on AWS
+
+- `terraform apply` of this task, and the task itself.
+- Network paths to Postgres, Redis and Redpanda.
+- `rpk` output format and broker address from inside the task.
+- Whether the timeouts suit Fargate start-up.
+
 ## Phase 6 — Watch it settle (where ADR-0404's fix is proven)
 
 ```bash
@@ -328,3 +372,4 @@ aws ecs stop-task --region us-east-1 --cluster chaosforge-platform --task <task-
 | 1.3 | 2026-11-10 | Status wording; added repeat-session checks; table/line reflow.                                                         |
 | 1.4 | 2026-11-10 | Sharp edge #1 corrected to uid 1001 / 65534 (missed in 1.2); revision history added.                                    |
 | 1.5 | 2026-12-12 | Added `registry` apply (ADR-0408), ingest Phase 5b, ingest logs, post-destroy task check.                               |
+| 1.6 | 2026-12-15 | Added in-VPC k6 run verification; not yet run on AWS.                                                                   |

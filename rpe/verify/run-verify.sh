@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Runs the in-VPC verification task for one k6 result file.
 # Usage: rpe/verify/run-verify.sh <k6-result.json>   (after terraform apply)
+# Needs: terraform init in rpe/, AWS credentials, AWS_REGION=us-east-1.
+# Starts one billable Fargate task. Changes no application data.
+# Exit: 0 pass, 1 check failed, 2 could not start.
 set -euo pipefail
 
 RESULT="$(cd "$(dirname "${1:?usage: run-verify.sh <k6-result.json>}")" && pwd)/$(basename "$1")"

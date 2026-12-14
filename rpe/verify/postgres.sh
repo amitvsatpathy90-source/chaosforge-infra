@@ -1,8 +1,11 @@
-# Checks inbox publish state and that no alerts were raised.
+# V1, V2: inbox rows published. V5, V6: no alerts raised.
+# Env: RUN_ID, ACCEPTED. Exit: 0 pass, 1 fail, 2 bad input.
 set -u
 case "$RUN_ID" in ''|*[!A-Za-z0-9]*) echo "FAIL invalid RUN_ID"; exit 2;; esac   # used in SQL
 case "$ACCEPTED" in ''|0*|*[!0-9]*) echo "FAIL invalid ACCEPTED"; exit 2;; esac
-export PGCONNECT_TIMEOUT=5 PGOPTIONS="-c statement_timeout=10000"
+
+# Read-only default guards accidental writes; not a security boundary.
+export PGCONNECT_TIMEOUT=5 PGOPTIONS="-c statement_timeout=10000 -c default_transaction_read_only=on"
 rc=0
 
 # check <id> <description> <expected> <sql>

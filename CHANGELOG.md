@@ -6,13 +6,15 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
-### v1.7.0-lab — 2026-12-12
+### v1.8.0-lab — 2026-12-15
 
 #### Added
 
 - API Gateway access logging for the ingest front door (`/apigw/rpe-ingest`), no source IP or payload.
   Not yet applied on AWS from Terraform.
 - One-off in-VPC verification task for k6 runs (`rpe/verify.tf`, `rpe/verify/`); not yet run on AWS.
+
+### v1.7.0-lab — 2026-12-12
 
 #### Changed
 
