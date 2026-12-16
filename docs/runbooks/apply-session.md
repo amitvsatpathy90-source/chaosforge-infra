@@ -271,7 +271,7 @@ Export needed lines before destroy; the log group is removed with the front door
 
 ```bash
 aws logs tail /platform/jwks-stub --follow --since 5m
-for s in detection relay alert triage; do aws logs tail /rpe/$s --since 5m & done
+for s in ingest detection relay alert triage; do aws logs tail /rpe/$s --since 5m & done
 for s in edge-gateway control-plane execution-service; do aws logs tail /chaosforge/$s --since 5m & done
 # only if Phase 5b is applied (the /rpe/ingest log group does not exist otherwise):
 aws logs tail /rpe/ingest --since 5m &
@@ -401,13 +401,13 @@ One `rpe-ingest` task once survived a teardown; root cause unknown.
 
 ## Revision history
 
-| Rev | Date       | Change                                                                                                                                                                                       |
-|-----|------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 1.0 | 2026-08-16 | Initial — derived from code + README; no apply executed (`v1.0.0-lab` commit date).                                                                                                          |
-| 1.1 | 2026-08-30 | Status banner updated from "derived, not run" to first live apply.                                                                                                                           |
-| 1.2 | 2026-09-20 | Added "Confirmed on the live run"; `chaosforge-mtls-material` uid 1000 → 1001 (table, chown); machine paths → relative.                                                                      |
-| 1.3 | 2026-11-10 | Status wording; added repeat-session checks; table/line reflow.                                                                                                                              |
-| 1.4 | 2026-11-10 | Sharp edge #1 corrected to uid 1001 / 65534 (missed in 1.2); revision history added.                                                                                                         |
-| 1.5 | 2026-12-12 | Added `registry` apply (ADR-0408), ingest Phase 5b, ingest logs, post-destroy task check.                                                                                                    |
-| 1.6 | 2026-12-15 | Added in-VPC k6 run verification; not yet run on AWS.                                                                                                                                        |
-| 1.7 | 2026-12-16 | Working-directory convention (`$INFRA`); k6 moved to Phase 6b with prerequisites; KS/TS chosen in Phase 3; teardown task check moved before foundation destroy; ingest log tail conditional. |
+| Rev | Date       | Change                                                                                                                                                         |
+|-----|------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.0 | 2026-08-16 | Initial — derived from code + README; no apply executed (`v1.0.0-lab` commit date).                                                                            |
+| 1.1 | 2026-08-30 | Status banner updated from "derived, not run" to first live apply.                                                                                             |
+| 1.2 | 2026-09-20 | Added "Confirmed on the live run"; `chaosforge-mtls-material` uid 1000 → 1001 (table, chown); machine paths → relative.                                        |
+| 1.3 | 2026-11-10 | Status wording; added repeat-session checks; table/line reflow.                                                                                                |
+| 1.4 | 2026-11-10 | Sharp edge #1 corrected to uid 1001 / 65534 (missed in 1.2); revision history added.                                                                           |
+| 1.5 | 2026-12-12 | Added `registry` apply (ADR-0408), ingest Phase 5b, ingest logs, post-destroy task check.                                                                      |
+| 1.6 | 2026-12-15 | Added in-VPC k6 run verification; not yet run on AWS.                                                                                                          |
+| 1.7 | 2026-12-16 | Working-directory convention (`$INFRA`); k6 moved to Phase 6b with prerequisites; KS/TS chosen in Phase 3; teardown task check moved before foundation destroy |
