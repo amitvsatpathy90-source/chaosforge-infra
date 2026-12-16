@@ -8,3 +8,15 @@ openai_api_key = ""
 
 # The 12-char git SHA rpe's CI pushed to ECR
 image_tag = "REPLACE_WITH_GIT_SHA"
+
+# Skip FIS resources — account not activated for the FIS service (SubscriptionRequiredException)
+enable_fis = false
+
+# k6 load task (rpe/loadgen.tf). Leave enable_loadgen false unless running a load session.
+enable_loadgen = false
+
+# grafana/k6 pinned by digest; get it with: docker buildx imagetools inspect grafana/k6:<tag>
+loadgen_image = "grafana/k6:REPLACE_TAG@sha256:REPLACE_WITH_DIGEST"
+
+# k6/webhook-load.js in the RPE repo, pinned to a full 40-character commit SHA, never a branch.
+loadgen_script_url = "https://raw.githubusercontent.com/REPLACE_ORG/revenue-protection-engine/REPLACE_WITH_40_CHAR_SHA/k6/webhook-load.js"
