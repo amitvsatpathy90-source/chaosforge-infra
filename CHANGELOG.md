@@ -6,6 +6,18 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
+### v1.9.0-lab — 2026-12-16
+
+#### Added
+
+- One-off k6 load task (`rpe/loadgen.tf`, `rpe/verify/run-load.sh`), off by default (`enable_loadgen`); not yet run on
+  AWS.
+
+#### Changed
+
+- Apply-session runbook rev 1.7: `$INFRA` working directory, k6 moved to Phase 6b with prerequisites, mTLS passwords
+  chosen before the rpe/chaosforge apply, task check moved before foundation destroy.
+
 ### v1.8.0-lab — 2026-12-15
 
 #### Added

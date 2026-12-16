@@ -1,10 +1,9 @@
 # Runbook — apply a session and prove the stack boots
 
-**Status: live session executed and verified** (single-operator AWS lab account, us-east-1, cluster
-`chaosforge-platform`). Originally written from reading the code + README with no `terraform apply`
-executed; that gap is closed. This is now a repeatable session runbook, not a plan awaiting its
-first execution. Sharp edges called out inline (`nfsvers`, AL2023 package presence, EFS ownership
-uids) were the ones that mattered on the first real run — kept here as the checklist for every
+**Status: live session executed and verified, except the k6 load task (see "Not yet verified on AWS")**
+(single-operator AWS lab account, us-east-1, cluster `chaosforge-platform`). This is now a repeatable session runbook,
+not a plan awaiting its first execution. Sharp edges called out inline (`nfsvers`, AL2023 package presence, EFS
+ownership uids) were the ones that mattered on the first real run — kept here as the checklist for every
 session after.
 
 This runbook exists because the finding that produced ADR-0404 came from reading code, and reading
@@ -12,6 +11,10 @@ code is exactly what cannot prove a stack boots. The proof is here, at apply tim
 
 Apply order is a hard invariant: **bootstrap → registry → foundation → rpe → chaosforge** (ADR-0401,
 ADR-0408). Destroy is always a human action (cost-model.md rule 4).
+
+**Working directory:** every phase starts from the infra repo root. Set it once per shell:
+`export INFRA=$(pwd)` (run inside `chaosforge-infra/`). Sibling app repos are `$INFRA/../chaosforge`
+and `$INFRA/../revenue-protection-engine`. Phase 0 and `run-load.sh` run from `$INFRA`.
 
 ---
 
@@ -57,7 +60,7 @@ grep -n "chaosforge.internal" ../chaosforge/docker/mtls/generate-certs.sh
 
 ```bash
 # bootstrap — only if the state bucket does not exist yet
-cd bootstrap && terraform init && terraform apply
+cd "$INFRA/bootstrap" && terraform init && terraform apply
 # → note state_bucket_name; put bucket + region in each root's backend.hcl
 
 # registry — owns every ECR repo; apply before the roots that read them
@@ -82,6 +85,7 @@ terraform apply \
 ## Phase 2 — Build + push the foundation-owned images
 
 ```bash
+cd "$INFRA"
 ACCOUNT=<your-account-id>
 
 # JWKS stub (ADR-0404). Keys first, then merge + push.
@@ -96,11 +100,14 @@ observability/build-push.sh $ACCOUNT          # prometheus + grafana derived ima
 
 ## Phase 3 — rpe, then chaosforge
 
+Choose the mTLS keystore/truststore passwords (KS/TS) now. Phase 4 step 0 generates the certs with
+these same values.
+
 ```bash
 BUCKET=<state-bucket-name>
 
 # rpe FIRST — chaosforge consumes its detection SG id.
-cd ../rpe
+cd "$INFRA/rpe"
 terraform init -backend-config=backend.hcl
 terraform apply -var "state_bucket_name=$BUCKET" -var 'image_tag=<12-char-sha>'
 # → grab detection_security_group_id from the output.
@@ -108,8 +115,8 @@ terraform apply -var "state_bucket_name=$BUCKET" -var 'image_tag=<12-char-sha>'
 # push rpe images: mirrors (README "One-time image pushes") + the 4 app images (rpe CI on main,
 # or built+pushed manually to the IMMUTABLE repos at that SHA).
 
-# chaosforge — needs rpe's SG id + the mTLS passwords the certs were generated with (Phase 4).
-cd ../chaosforge
+# chaosforge — needs rpe's SG id + the chosen mTLS passwords (certs are generated with them in Phase 4).
+cd "$INFRA/chaosforge"
 terraform init -backend-config=backend.hcl
 terraform apply \
   -var "state_bucket_name=$BUCKET" \
@@ -133,7 +140,7 @@ from a throwaway EC2 mount helper inside the VPC.
 
 ### What goes where (disjoint sets — the CA signing key never leaves your host)
 
-`generate-certs.sh` writes to `chaosforge/docker/mtls/certs/`.
+`generate-certs.sh` writes to `chaosforge/docker/mtls/certs/` in the app repo.
 
 | EFS (access-point path, forced uid)            | Files                                                                                                         | Consumed by                      |
 |------------------------------------------------|---------------------------------------------------------------------------------------------------------------|----------------------------------|
@@ -154,10 +161,9 @@ avoids the R2 task-role boundary, which blocks the `s3:GetObject` a Fargate-base
 
 ```bash
 REGION=us-east-1
-INFRA=../chaosforge-infra
 
 # 0. Generate certs locally with the SAME passwords passed to chaosforge in Phase 3
-cd ../chaosforge
+cd "$INFRA/../chaosforge"                     # app repo, not the infra chaosforge/ root
 MTLS_KEYSTORE_PASSWORD=<KS> MTLS_TRUSTSTORE_PASSWORD=<TS> ./docker/mtls/generate-certs.sh
 
 # 1. Resolve ids
@@ -232,7 +238,7 @@ throwaway Fargate task with `enableExecuteCommand`, the `chaosforge-app-task` ro
 ```bash
 # Raise desired counts and re-apply. jwks_stub_desired_count=1 is what makes tokens VALIDATE
 # (ADR-0404) — at 0 the app tiers still boot and 401 (fail-closed), not crashloop.
-cd ../foundation && terraform apply -var 'jwks_stub_desired_count=1' -var 'observability_desired_count=1' <foundation vars…>
+cd "$INFRA/foundation" && terraform apply -var 'jwks_stub_desired_count=1' -var 'observability_desired_count=1' <foundation vars…>
 cd ../rpe        && terraform apply -var 'desired_count=1' <rpe vars…>
 cd ../chaosforge && terraform apply -var 'desired_count=1' <chaosforge vars…>
 ```
@@ -244,7 +250,7 @@ cd ../chaosforge && terraform apply -var 'desired_count=1' <chaosforge vars…>
 Needs the `rpe/ingest` image and the postgres mirror in ECR.
 
 ```bash
-cd ../rpe && terraform apply -var 'desired_count=1' -var 'enable_ingest=true' <rpe vars…>
+cd "$INFRA/rpe" && terraform apply -var 'desired_count=1' -var 'enable_ingest=true' <rpe vars…>
 terraform output -raw ingest_webhook_url
 aws ssm get-parameter --region us-east-1 --name /rpe/razorpay-webhook-secret \
   --with-decryption --query Parameter.Value --output text
@@ -261,16 +267,69 @@ Export needed lines before destroy; the log group is removed with the front door
 
 ---
 
-## Verify a k6 run (optional)
+## Phase 6 — Watch it settle (where ADR-0404's fix is proven)
+
+```bash
+aws logs tail /platform/jwks-stub --follow --since 5m
+for s in detection relay alert triage; do aws logs tail /rpe/$s --since 5m & done
+for s in edge-gateway control-plane execution-service; do aws logs tail /chaosforge/$s --since 5m & done
+# only if Phase 5b is applied (the /rpe/ingest log group does not exist otherwise):
+aws logs tail /rpe/ingest --since 5m &
+```
+
+**Confirms the crashloop is gone:**
+
+- **Absent:** `IllegalArgumentException` / `jwkSetUri cannot be empty` / any `hasText` failure at
+  startup. Its presence means the SSM value didn't take.
+- **Present:** Spring context refresh completes; `/actuator/health/readiness` returns UP.
+- **Token validation working** = a Prometheus scrape of `/actuator/prometheus` returns 200 (needs
+  the real scrape token baked, deviation #18) rather than 401.
+
+| Log signature                                                   | Cause                                    | Phase-0 check               |
+|-----------------------------------------------------------------|------------------------------------------|-----------------------------|
+| `Permission denied` / `could not access directory ".../pgdata"` | wrong `efs_posix_ids` uid                | 0a                          |
+| `IllegalArgumentException: jwkSetUri cannot be empty`           | SSM value still `" "` (fix didn't apply) | — (must be absent)          |
+| repeated 401 on inter-service calls                             | stub down, or issuer/aud mismatch        | `jwks_stub_desired_count=1` |
+| `keystore ... cannot be opened`                                 | mTLS password mismatch, or wrong EFS uid | Phase 4 sharp edges         |
+| mTLS `No subject alternative DNS name matching …`               | cert SANs missing                        | 0c                          |
+| ALB target unhealthy (ALB mode only)                            | `/actuator/health` not `permitAll`       | 0b                          |
+
+---
+
+## Phase 6b — Verify a k6 run (optional)
 
 Checks one k6 run from inside the VPC. You approve each step.
 
-| Step  | You do                                                  | Continue only if              |
-|-------|---------------------------------------------------------|-------------------------------|
-| Plan  | `terraform plan` in `rpe/` with the session's variables | Changes match what you expect |
-| Apply | `terraform apply` with the same variables               | Apply succeeds                |
-| Run   | Command below, after k6 has written its result file     | `RESULT: PASS`                |
-| Keep  | Save the output and result file                         | Saved before teardown         |
+**Prerequisites:** Phase 6 is clean (stack proven healthy) and Phase 5b is applied. Every plan and apply
+below must carry `enable_ingest=true` plus the session's other variables, or the front door is destroyed.
+Run all commands from `$INFRA`.
+
+| Step  | You do                                                                              | Continue only if              |
+|-------|-------------------------------------------------------------------------------------|-------------------------------|
+| Plan  | `terraform plan` in `rpe/` with the session's variables, incl. `enable_ingest=true` | Changes match what you expect |
+| Apply | `terraform apply` with the same variables                                           | Apply succeeds                |
+| Run   | Command below, after k6 has written its result file                                 | `RESULT: PASS`                |
+| Keep  | Save the output and result file                                                     | Saved before teardown         |
+
+### Generate the load from AWS
+
+Set `enable_loadgen = true`, `loadgen_image` (digest-pinned) and `loadgen_script_url` (commit-pinned),
+then plan and apply.
+
+```bash
+cd "$INFRA"
+export AWS_REGION=us-east-1
+RATE=20 DURATION=5m rpe/verify/run-load.sh results
+rpe/verify/run-verify.sh results/<runId>.json
+```
+
+Runs longer than about 20 minutes need a longer timeout in `run-load.sh`.
+
+The k6 task is started by `run-task`, so Terraform does not manage or stop it. Phase 7 checks for leftovers.
+
+### Verify the result
+
+To verify a saved result file from any k6 run:
 
 ```bash
 export AWS_REGION=us-east-1
@@ -304,31 +363,7 @@ Draining the backlog counts this run's events; use a new run for the baseline.
 - Network paths to Postgres, Redis and Redpanda.
 - `rpk` output format and broker address from inside the task.
 - Whether the timeouts suit Fargate start-up.
-
-## Phase 6 — Watch it settle (where ADR-0404's fix is proven)
-
-```bash
-aws logs tail /platform/jwks-stub --follow --since 5m
-for s in ingest detection relay alert triage; do aws logs tail /rpe/$s --since 5m & done
-for s in edge-gateway control-plane execution-service; do aws logs tail /chaosforge/$s --since 5m & done
-```
-
-**Confirms the crashloop is gone:**
-
-- **Absent:** `IllegalArgumentException` / `jwkSetUri cannot be empty` / any `hasText` failure at
-  startup. Its presence means the SSM value didn't take.
-- **Present:** Spring context refresh completes; `/actuator/health/readiness` returns UP.
-- **Token validation working** = a Prometheus scrape of `/actuator/prometheus` returns 200 (needs
-  the real scrape token baked, deviation #18) rather than 401.
-
-| Log signature                                                   | Cause                                    | Phase-0 check               |
-|-----------------------------------------------------------------|------------------------------------------|-----------------------------|
-| `Permission denied` / `could not access directory ".../pgdata"` | wrong `efs_posix_ids` uid                | 0a                          |
-| `IllegalArgumentException: jwkSetUri cannot be empty`           | SSM value still `" "` (fix didn't apply) | — (must be absent)          |
-| repeated 401 on inter-service calls                             | stub down, or issuer/aud mismatch        | `jwks_stub_desired_count=1` |
-| `keystore ... cannot be opened`                                 | mTLS password mismatch, or wrong EFS uid | Phase 4 sharp edges         |
-| mTLS `No subject alternative DNS name matching …`               | cert SANs missing                        | 0c                          |
-| ALB target unhealthy (ALB mode only)                            | `/actuator/health` not `permitAll`       | 0b                          |
+- The k6 task: image pull, script fetch, secret injection, result retrieval.
 
 ---
 
@@ -336,19 +371,21 @@ for s in edge-gateway control-plane execution-service; do aws logs tail /chaosfo
 
 ```bash
 # reverse order; destroy is always a human action (never automated — cost-model.md rule 4)
-cd chaosforge  && terraform destroy <vars…>
-cd ../rpe       && terraform destroy <vars…>
+cd "$INFRA/chaosforge" && terraform destroy <vars…>
+cd ../rpe              && terraform destroy <vars…>
+
+# standalone run-task tasks (k6, stray rpe-ingest) are not Terraform-managed and can block cluster
+# deletion. Check and clear them BEFORE destroying foundation, while the cluster still exists.
+aws ecs list-tasks --region us-east-1 --cluster chaosforge-platform   # expect empty
+aws ecs stop-task --region us-east-1 --cluster chaosforge-platform --task <task-arn>
+
 cd ../foundation && terraform destroy <vars…>
 # never destroy registry/ or bootstrap/: images and state persist
 # EFS is wiped, no data is durable
 ```
 
-Then confirm no task survived (one `rpe-ingest` task once did; root cause unknown):
-
-```bash
-aws ecs list-tasks --region us-east-1 --cluster chaosforge-platform   # expect empty or ClusterNotFound
-aws ecs stop-task --region us-east-1 --cluster chaosforge-platform --task <task-arn>
-```
+After foundation is destroyed, the same `list-tasks` returns `ClusterNotFound`, which also counts as clean.
+One `rpe-ingest` task once survived a teardown; root cause unknown.
 
 ---
 
@@ -364,12 +401,13 @@ aws ecs stop-task --region us-east-1 --cluster chaosforge-platform --task <task-
 
 ## Revision history
 
-| Rev | Date       | Change                                                                                                                  |
-|-----|------------|-------------------------------------------------------------------------------------------------------------------------|
-| 1.0 | 2026-08-16 | Initial — derived from code + README; no apply executed (`v1.0.0-lab` commit date).                                     |
-| 1.1 | 2026-08-30 | Status banner updated from "derived, not run" to first live apply.                                                      |
-| 1.2 | 2026-09-20 | Added "Confirmed on the live run"; `chaosforge-mtls-material` uid 1000 → 1001 (table, chown); machine paths → relative. |
-| 1.3 | 2026-11-10 | Status wording; added repeat-session checks; table/line reflow.                                                         |
-| 1.4 | 2026-11-10 | Sharp edge #1 corrected to uid 1001 / 65534 (missed in 1.2); revision history added.                                    |
-| 1.5 | 2026-12-12 | Added `registry` apply (ADR-0408), ingest Phase 5b, ingest logs, post-destroy task check.                               |
-| 1.6 | 2026-12-15 | Added in-VPC k6 run verification; not yet run on AWS.                                                                   |
+| Rev | Date       | Change                                                                                                                                                                                       |
+|-----|------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.0 | 2026-08-16 | Initial — derived from code + README; no apply executed (`v1.0.0-lab` commit date).                                                                                                          |
+| 1.1 | 2026-08-30 | Status banner updated from "derived, not run" to first live apply.                                                                                                                           |
+| 1.2 | 2026-09-20 | Added "Confirmed on the live run"; `chaosforge-mtls-material` uid 1000 → 1001 (table, chown); machine paths → relative.                                                                      |
+| 1.3 | 2026-11-10 | Status wording; added repeat-session checks; table/line reflow.                                                                                                                              |
+| 1.4 | 2026-11-10 | Sharp edge #1 corrected to uid 1001 / 65534 (missed in 1.2); revision history added.                                                                                                         |
+| 1.5 | 2026-12-12 | Added `registry` apply (ADR-0408), ingest Phase 5b, ingest logs, post-destroy task check.                                                                                                    |
+| 1.6 | 2026-12-15 | Added in-VPC k6 run verification; not yet run on AWS.                                                                                                                                        |
+| 1.7 | 2026-12-16 | Working-directory convention (`$INFRA`); k6 moved to Phase 6b with prerequisites; KS/TS chosen in Phase 3; teardown task check moved before foundation destroy; ingest log tail conditional. |
