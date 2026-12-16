@@ -273,8 +273,6 @@ Export needed lines before destroy; the log group is removed with the front door
 aws logs tail /platform/jwks-stub --follow --since 5m
 for s in ingest detection relay alert triage; do aws logs tail /rpe/$s --since 5m & done
 for s in edge-gateway control-plane execution-service; do aws logs tail /chaosforge/$s --since 5m & done
-# only if Phase 5b is applied (the /rpe/ingest log group does not exist otherwise):
-aws logs tail /rpe/ingest --since 5m &
 ```
 
 **Confirms the crashloop is gone:**
