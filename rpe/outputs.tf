@@ -35,3 +35,8 @@ output "efs_access_point_ids" {
   description = "Keyed by service name — use the access point, not the raw file system, in Module 4's volume config"
   value       = { for k, v in aws_efs_access_point.data : k => v.id }
 }
+
+output "ingest_security_group_id" {
+  description = "rpe-ingest SG. Front-door slice adds the ALB ingress rule against this."
+  value       = aws_security_group.ingest.id
+}

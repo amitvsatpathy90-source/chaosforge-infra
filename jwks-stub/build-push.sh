@@ -3,7 +3,7 @@
 # as observability/build-push.sh: assemble the context from the sibling repos' canonical files at
 # build time, never fork them, delete the copies afterwards.
 #
-# Run AFTER `terraform apply` in foundation/ (the ECR repo must exist) and AFTER both repos'
+# Run AFTER `terraform apply` in registry/ (the ECR repo must exist) and AFTER both repos'
 # generate-jwks.sh have been run at least once. Assumes the standard sibling layout:
 #   ../{chaosforge, revenue-protection-engine, chaosforge-infra}
 #

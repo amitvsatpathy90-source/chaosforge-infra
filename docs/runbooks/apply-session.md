@@ -1,17 +1,20 @@
 # Runbook — apply a session and prove the stack boots
 
-**Status: live session executed and verified** (single-operator AWS lab account, us-east-1, cluster
-`chaosforge-platform`). Originally written from reading the code + README with no `terraform apply`
-executed; that gap is closed. This is now a repeatable session runbook, not a plan awaiting its
-first execution. Sharp edges called out inline (`nfsvers`, AL2023 package presence, EFS ownership
-uids) were the ones that mattered on the first real run — kept here as the checklist for every
+**Status: live session executed and verified, except the k6 load task (see "Not yet verified on AWS")**
+(single-operator AWS lab account, us-east-1, cluster `chaosforge-platform`). This is now a repeatable session runbook,
+not a plan awaiting its first execution. Sharp edges called out inline (`nfsvers`, AL2023 package presence, EFS
+ownership uids) were the ones that mattered on the first real run — kept here as the checklist for every
 session after.
 
 This runbook exists because the finding that produced ADR-0404 came from reading code, and reading
 code is exactly what cannot prove a stack boots. The proof is here, at apply time.
 
-Apply order is a hard invariant: **foundation → rpe → chaosforge** (ADR-0401). Destroy is always a
-human action (cost-model.md rule 4).
+Apply order is a hard invariant: **bootstrap → registry → foundation → rpe → chaosforge** (ADR-0401,
+ADR-0408). Destroy is always a human action (cost-model.md rule 4).
+
+**Working directory:** every phase starts from the infra repo root. Set it once per shell:
+`export INFRA=$(pwd)` (run inside `chaosforge-infra/`). Sibling app repos are `$INFRA/../chaosforge`
+and `$INFRA/../revenue-protection-engine`. Phase 0 and `run-load.sh` run from `$INFRA`.
 
 ---
 
@@ -53,12 +56,18 @@ grep -n "chaosforge.internal" ../chaosforge/docker/mtls/generate-certs.sh
 
 ---
 
-## Phase 1 — State backend + foundation
+## Phase 1 — State backend, registry, foundation
 
 ```bash
 # bootstrap — only if the state bucket does not exist yet
-cd bootstrap && terraform init && terraform apply
+cd "$INFRA/bootstrap" && terraform init && terraform apply
 # → note state_bucket_name; put bucket + region in each root's backend.hcl
+
+# registry — owns every ECR repo; apply before the roots that read them
+cd ../registry
+cp backend.hcl.example backend.hcl            # fill in bucket + region
+terraform init -backend-config=backend.hcl
+terraform apply
 
 # foundation — apply with an ADMIN identity, NOT the CI deploy role.
 # (Module 1 audit HIGH: the deploy role cannot create its own permissions-boundary policy or the
@@ -68,7 +77,7 @@ terraform init -backend-config=backend.hcl
 terraform apply \
   -var 'budget_alert_email=<you@example.com>' \
   -var 'github_repositories=["<org>/chaosforge","<org>/revenue-protection-engine"]'
-# desired counts stay 0 — creates infra + all foundation ECR repos, no compute spend.
+# desired counts stay 0 — creates infra, no compute spend.
 ```
 
 ---
@@ -76,6 +85,7 @@ terraform apply \
 ## Phase 2 — Build + push the foundation-owned images
 
 ```bash
+cd "$INFRA"
 ACCOUNT=<your-account-id>
 
 # JWKS stub (ADR-0404). Keys first, then merge + push.
@@ -90,11 +100,14 @@ observability/build-push.sh $ACCOUNT          # prometheus + grafana derived ima
 
 ## Phase 3 — rpe, then chaosforge
 
+Choose the mTLS keystore/truststore passwords (KS/TS) now. Phase 4 step 0 generates the certs with
+these same values.
+
 ```bash
 BUCKET=<state-bucket-name>
 
 # rpe FIRST — chaosforge consumes its detection SG id.
-cd ../rpe
+cd "$INFRA/rpe"
 terraform init -backend-config=backend.hcl
 terraform apply -var "state_bucket_name=$BUCKET" -var 'image_tag=<12-char-sha>'
 # → grab detection_security_group_id from the output.
@@ -102,8 +115,8 @@ terraform apply -var "state_bucket_name=$BUCKET" -var 'image_tag=<12-char-sha>'
 # push rpe images: mirrors (README "One-time image pushes") + the 4 app images (rpe CI on main,
 # or built+pushed manually to the IMMUTABLE repos at that SHA).
 
-# chaosforge — needs rpe's SG id + the mTLS passwords the certs were generated with (Phase 4).
-cd ../chaosforge
+# chaosforge — needs rpe's SG id + the chosen mTLS passwords (certs are generated with them in Phase 4).
+cd "$INFRA/chaosforge"
 terraform init -backend-config=backend.hcl
 terraform apply \
   -var "state_bucket_name=$BUCKET" \
@@ -127,7 +140,7 @@ from a throwaway EC2 mount helper inside the VPC.
 
 ### What goes where (disjoint sets — the CA signing key never leaves your host)
 
-`generate-certs.sh` writes to `chaosforge/docker/mtls/certs/`.
+`generate-certs.sh` writes to `chaosforge/docker/mtls/certs/` in the app repo.
 
 | EFS (access-point path, forced uid)            | Files                                                                                                         | Consumed by                      |
 |------------------------------------------------|---------------------------------------------------------------------------------------------------------------|----------------------------------|
@@ -148,10 +161,9 @@ avoids the R2 task-role boundary, which blocks the `s3:GetObject` a Fargate-base
 
 ```bash
 REGION=us-east-1
-INFRA=../chaosforge-infra
 
 # 0. Generate certs locally with the SAME passwords passed to chaosforge in Phase 3
-cd ../chaosforge
+cd "$INFRA/../chaosforge"                     # app repo, not the infra chaosforge/ root
 MTLS_KEYSTORE_PASSWORD=<KS> MTLS_TRUSTSTORE_PASSWORD=<TS> ./docker/mtls/generate-certs.sh
 
 # 1. Resolve ids
@@ -226,10 +238,32 @@ throwaway Fargate task with `enableExecuteCommand`, the `chaosforge-app-task` ro
 ```bash
 # Raise desired counts and re-apply. jwks_stub_desired_count=1 is what makes tokens VALIDATE
 # (ADR-0404) — at 0 the app tiers still boot and 401 (fail-closed), not crashloop.
-cd ../foundation && terraform apply -var 'jwks_stub_desired_count=1' -var 'observability_desired_count=1' <foundation vars…>
+cd "$INFRA/foundation" && terraform apply -var 'jwks_stub_desired_count=1' -var 'observability_desired_count=1' <foundation vars…>
 cd ../rpe        && terraform apply -var 'desired_count=1' <rpe vars…>
 cd ../chaosforge && terraform apply -var 'desired_count=1' <chaosforge vars…>
 ```
+
+---
+
+## Phase 5b — Ingest front door (optional, ADR-0407)
+
+Needs the `rpe/ingest` image and the postgres mirror in ECR.
+
+```bash
+cd "$INFRA/rpe" && terraform apply -var 'desired_count=1' -var 'enable_ingest=true' <rpe vars…>
+terraform output -raw ingest_webhook_url
+aws ssm get-parameter --region us-east-1 --name /rpe/razorpay-webhook-secret \
+  --with-decryption --query Parameter.Value --output text
+```
+
+In the Razorpay dashboard (test mode), create a webhook with that URL and secret, event `payment.captured`.
+Set `notes.accountId` on test payments; unmappable events are stored `REJECTED` and not published.
+
+Keep `enable_ingest=true` on every later apply in this session. Dropping it destroys the front door, and a
+rebuilt API gets a new URL that must be re-registered. Run the README ingest smoke test next.
+
+Check each delivery's status with `aws logs tail /apigw/rpe-ingest --since 15m`.
+Export needed lines before destroy; the log group is removed with the front door.
 
 ---
 
@@ -237,7 +271,7 @@ cd ../chaosforge && terraform apply -var 'desired_count=1' <chaosforge vars…>
 
 ```bash
 aws logs tail /platform/jwks-stub --follow --since 5m
-for s in detection relay alert triage; do aws logs tail /rpe/$s --since 5m & done
+for s in ingest detection relay alert triage; do aws logs tail /rpe/$s --since 5m & done
 for s in edge-gateway control-plane execution-service; do aws logs tail /chaosforge/$s --since 5m & done
 ```
 
@@ -260,15 +294,138 @@ for s in edge-gateway control-plane execution-service; do aws logs tail /chaosfo
 
 ---
 
+## Phase 6b — Verify a k6 run (optional)
+
+Checks one k6 run from inside the VPC. You approve each step.
+
+**Prerequisites:** Phase 6 is clean (stack proven healthy) and Phase 5b is applied. Every plan and apply
+below must carry `enable_ingest=true` plus the session's other variables, or the front door is destroyed.
+Run all commands from `$INFRA`.
+
+| Step  | You do                                                                              | Continue only if              |
+|-------|-------------------------------------------------------------------------------------|-------------------------------|
+| Plan  | `terraform plan` in `rpe/` with the session's variables, incl. `enable_ingest=true` | Changes match what you expect |
+| Apply | `terraform apply` with the same variables                                           | Apply succeeds                |
+| Run   | Command below, after k6 has written its result file                                 | `RESULT: PASS`                |
+| Keep  | Save the output and result file                                                     | Saved before teardown         |
+
+### Pin the load generator
+
+Repeat whenever the k6 image or `webhook-load.js` changes. Replace every `<placeholder>`.
+
+```bash
+# 1. Image: use the top-level Digest of the multi-arch index (MediaType must be an index)
+docker buildx imagetools inspect grafana/k6:<x.y.z> | head -8
+docker run --rm --platform linux/amd64 grafana/k6@sha256:<digest> version   # must print <x.y.z>
+
+# 2. Script: full 40-character SHA of a commit that is already pushed
+git -C "$INFRA/../revenue-protection-engine" rev-parse <commit>
+curl -sfI https://raw.githubusercontent.com/<org>/revenue-protection-engine/<sha>/k6/webhook-load.js | head -1   # expect 200
+```
+
+Set both in the untracked `rpe/terraform.tfvars`:
+`loadgen_image = "grafana/k6:<x.y.z>@sha256:<digest>"` and `loadgen_script_url` to the URL above.
+
+Rehearse the exact pinned values locally before any AWS run, against a local ingest (`host.docker.internal` reaches it
+from Docker on macOS):
+
+```bash
+docker run --rm --platform linux/amd64 \
+  -e TARGET_URL=http://host.docker.internal:8084/webhooks/razorpay \
+  -e WEBHOOK_SECRET=<local-secret> -e RUN_ID=rehearsal1 -e RATE=2 -e DURATION=20s \
+  grafana/k6:<x.y.z>@sha256:<digest> run <loadgen_script_url> > /tmp/k6.out 2> /tmp/k6.err
+echo "k6 exit=$?"; grep -m1 '^{"runId"' /tmp/k6.out; grep -i 'could not\|error\|crossed' /tmp/k6.err | head
+```
+
+Pass: exit 0 and one `{"runId"` line. The `could not open 'k6/results/...'` error is expected and harmless (the
+container has no results directory). Exit 99 means thresholds crossed: a wrong secret, or a cold first run; rerun once
+before investigating.
+
+### Generate the load from AWS
+
+Set `enable_loadgen = true`, `loadgen_image` (digest-pinned) and `loadgen_script_url` (commit-pinned),
+then plan and apply.
+
+```bash
+cd "$INFRA"
+export AWS_REGION=us-east-1
+RATE=20 DURATION=5m rpe/verify/run-load.sh results
+rpe/verify/run-verify.sh results/<runId>.json
+```
+
+Runs longer than about 20 minutes need a longer timeout in `run-load.sh`.
+
+The k6 task is started by `run-task`, so Terraform does not manage or stop it. Phase 7 checks for leftovers.
+
+### Verify the result
+
+To verify a saved result file from any k6 run:
+
+```bash
+export AWS_REGION=us-east-1
+rpe/verify/run-verify.sh <path-to-result>.json
+```
+
+### Reading a failure
+
+| Output                     | Meaning                                  | Look at                               |
+|----------------------------|------------------------------------------|---------------------------------------|
+| `K1`                       | k6 had failures or dropped iterations    | Result file, `/apigw/rpe-ingest` logs |
+| `V1`, `V2`                 | Inbox rows missing, extra or unpublished | `/rpe/ingest` logs                    |
+| `V3`                       | Detection did not count every event      | `/rpe/detection` logs                 |
+| `V4`                       | A consumer group did not drain           | Logs of the named service             |
+| `DLT`                      | Records present or topic unreadable      | Topic contents, including older runs  |
+| `V5`, `V6`                 | The run raised alerts                    | `/rpe/detection`, `/rpe/alert` logs   |
+| `exit=None`                | Container never started                  | ECS task stopped reason               |
+| `run-task started nothing` | No task was created                      | Network settings, capacity            |
+
+V4 groups share one deadline, so later groups get little time after an earlier timeout.
+
+### Prove it can fail
+
+Before trusting a pass, set the detection service to 0 tasks, run k6, then verify.
+Expect `V3` and `V4 rpe-payment-consumer` to fail. Restore the service afterwards.
+Draining the backlog counts this run's events; use a new run for the baseline.
+
+### Not yet verified on AWS
+
+- `terraform apply` of this task, and the task itself.
+- Network paths to Postgres, Redis and Redpanda.
+- `rpk` output format and broker address from inside the task.
+- Whether the timeouts suit Fargate start-up.
+- The k6 task: image pull, script fetch, secret injection, result retrieval.
+
+---
+
 ## Phase 7 — Teardown (the cost contract)
 
 ```bash
 # reverse order; destroy is always a human action (never automated — cost-model.md rule 4)
-cd chaosforge  && terraform destroy <vars…>
-cd ../rpe       && terraform destroy <vars…>
+cd "$INFRA/chaosforge" && terraform destroy <vars…>
+cd ../rpe              && terraform destroy <vars…>
+
+# Clear non-Terraform tasks (k6, stray rpe-ingest) BEFORE destroying foundation.
+# They block cluster deletion; the cluster must still exist.
+
+# 1. List running tasks; expect empty
+aws ecs list-tasks --region us-east-1 --cluster chaosforge-platform
+
+# 2. Identify owner: group "service:..." = service task, "family:..." = run-task
+aws ecs describe-tasks --region us-east-1 --cluster chaosforge-platform \
+  --tasks <task-arn> \
+  --query 'tasks[].[taskArn,group,startedBy,lastStatus]' --output table
+
+# 3. Stop standalone run-task orphans only
+aws ecs stop-task --region us-east-1 --cluster chaosforge-platform \
+  --task <task-arn>
+
 cd ../foundation && terraform destroy <vars…>
-# survives by design: S3 state (pennies), ECR images (~$1/mo). EFS is wiped — no data is durable.
+# never destroy registry/ or bootstrap/: images and state persist
+# EFS is wiped, no data is durable
 ```
+
+After foundation is destroyed, the same `list-tasks` returns `ClusterNotFound`, which also counts as clean.
+One `rpe-ingest` task once survived a teardown; root cause unknown.
 
 ---
 
@@ -284,10 +441,14 @@ cd ../foundation && terraform destroy <vars…>
 
 ## Revision history
 
-| Rev | Date       | Change                                                                                                                  |
-|-----|------------|-------------------------------------------------------------------------------------------------------------------------|
-| 1.0 | 2026-08-16 | Initial — derived from code + README; no apply executed (`v1.0.0-lab` commit date).                                     |
-| 1.1 | 2026-08-30 | Status banner updated from "derived, not run" to first live apply.                                                      |
-| 1.2 | 2026-09-20 | Added "Confirmed on the live run"; `chaosforge-mtls-material` uid 1000 → 1001 (table, chown); machine paths → relative. |
-| 1.3 | 2026-11-10 | Status wording; added repeat-session checks; table/line reflow.                                                         |
-| 1.4 | 2026-11-10 | Sharp edge #1 corrected to uid 1001 / 65534 (missed in 1.2); revision history added.                                    |
+| Rev | Date       | Change                                                                                                                                                         |
+|-----|------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.0 | 2026-08-16 | Initial — derived from code + README; no apply executed (`v1.0.0-lab` commit date).                                                                            |
+| 1.1 | 2026-08-30 | Status banner updated from "derived, not run" to first live apply.                                                                                             |
+| 1.2 | 2026-09-20 | Added "Confirmed on the live run"; `chaosforge-mtls-material` uid 1000 → 1001 (table, chown); machine paths → relative.                                        |
+| 1.3 | 2026-11-10 | Status wording; added repeat-session checks; table/line reflow.                                                                                                |
+| 1.4 | 2026-11-10 | Sharp edge #1 corrected to uid 1001 / 65534 (missed in 1.2); revision history added.                                                                           |
+| 1.5 | 2026-12-12 | Added `registry` apply (ADR-0408), ingest Phase 5b, ingest logs, post-destroy task check.                                                                      |
+| 1.6 | 2026-12-15 | Added in-VPC k6 run verification; not yet run on AWS.                                                                                                          |
+| 1.7 | 2026-12-16 | Working-directory convention (`$INFRA`); k6 moved to Phase 6b with prerequisites; KS/TS chosen in Phase 3; teardown task check moved before foundation destroy |
+| 1.8 | 2026-12-18 | Pin-the-load-generator steps (digest, script SHA, local rehearsal); stray-task cause check in teardown.                                                        |

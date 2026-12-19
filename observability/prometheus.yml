@@ -89,3 +89,12 @@ scrape_configs:
       credentials_file: /etc/prometheus/scrape_token
     static_configs:
       - targets: ["triage.rpe.internal:8081"]
+
+  # ingest serves actuator on its management port (9084), not the webhook port.
+  - job_name: rpe-ingest
+    metrics_path: /actuator/prometheus
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/scrape_token
+    static_configs:
+      - targets: ["ingest.rpe.internal:9084"]
