@@ -6,6 +6,21 @@ root actually declares, read the `.tf` files. Tags are `vX.Y.Z-lab`: lab only, n
 
 ## Releases
 
+### v1.10.0-lab — 2026-12-20
+
+#### Added
+
+- Apply-session runbook rev 1.9: load-task apply, negative test, evidence layout and log saving, load session
+results and open observations, teardown order warning, shell notes.
+- `enable_ingest` and the digest-pinned `loadgen_image` in `rpe/terraform.tfvars.example`.
+
+#### Changed
+
+- The k6 load task ran on AWS for the first time (rpe-only window): pipeline processed 5999 of 5999 events, the k6
+gate failed on both load runs (causes recorded in the runbook).
+- Load task sets `WRITE_RESULT_FILE=false`, so the result is logged to stdout only. It needs the script from the RPE
+commit that adds the flag; older pins ignore it.
+
 ### v1.9.0-lab — 2026-12-16
 
 #### Added
