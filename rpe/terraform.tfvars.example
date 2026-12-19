@@ -12,11 +12,16 @@ image_tag = "REPLACE_WITH_GIT_SHA"
 # Skip FIS resources — account not activated for the FIS service (SubscriptionRequiredException)
 enable_fis = false
 
-# k6 load task (rpe/loadgen.tf). Leave enable_loadgen false unless running a load session.
+# Off by default; the load step passes -var enable_loadgen=true.
 enable_loadgen = false
 
+# Set true for the ingest front door; dropping it on a later apply destroys it.
+# A rebuilt API gets a new URL; re-register it in Razorpay.
+# ALB bills hourly while it exists.
+enable_ingest = false
+
 # grafana/k6 pinned by digest; see the runbook section "Pin the load generator".
-loadgen_image = "grafana/k6:REPLACE_TAG@sha256:REPLACE_WITH_DIGEST"
+loadgen_image = "grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8"
 
 # k6/webhook-load.js in the RPE repo, pinned to a full 40-character commit SHA, never a branch.
 loadgen_script_url = "https://raw.githubusercontent.com/REPLACE_ORG/revenue-protection-engine/REPLACE_WITH_40_CHAR_SHA/k6/webhook-load.js"
