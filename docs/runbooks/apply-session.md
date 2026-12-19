@@ -422,11 +422,12 @@ Draining the backlog counts this run's events; use a new run for the baseline.
 
 ### Save the evidence before teardown
 
-These log groups are deleted with the stack. Save them under `evidence/`:
+These log groups are deleted with the stack. Save them under `evidence/`, which is git-ignored; 
+keep a copy outside the laptop:
 
 ```bash
 for g in rpe/loadgen rpe/verify rpe/ingest apigw/rpe-ingest; do
-  aws logs tail /$g --since 8h --format short > evidence/$(basename $g)-all.log
+  aws logs tail /$g --since 8h --format short > "evidence/${g//\//-}.log"
 done
 ```
 
