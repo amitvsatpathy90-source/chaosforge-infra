@@ -66,6 +66,8 @@ resource "aws_ecs_task_definition" "loadgen" {
     essential = true
     # Script fetched at run time from a commit-pinned URL; avoids a copy in this repo.
     command = ["run", var.loadgen_script_url] # image entrypoint is k6
+    # Fargate has no k6/results directory; the result goes to stdout only.
+    environment = [{ name = "WRITE_RESULT_FILE", value = "false" }]
     # Same SSM secret ingest verifies signatures with; never an environment literal.
     secrets = [{ name = "WEBHOOK_SECRET", valueFrom = aws_ssm_parameter.razorpay_webhook_secret.arn }]
     logConfiguration = {
