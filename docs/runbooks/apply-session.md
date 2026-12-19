@@ -309,6 +309,38 @@ Run all commands from `$INFRA`.
 | Run   | Command below, after k6 has written its result file                                 | `RESULT: PASS`                |
 | Keep  | Save the output and result file                                                     | Saved before teardown         |
 
+### Pin the load generator
+
+Repeat whenever the k6 image or `webhook-load.js` changes. Replace every `<placeholder>`.
+
+```bash
+# 1. Image: use the top-level Digest of the multi-arch index (MediaType must be an index)
+docker buildx imagetools inspect grafana/k6:<x.y.z> | head -8
+docker run --rm --platform linux/amd64 grafana/k6@sha256:<digest> version   # must print <x.y.z>
+
+# 2. Script: full 40-character SHA of a commit that is already pushed
+git -C "$INFRA/../revenue-protection-engine" rev-parse <commit>
+curl -sfI https://raw.githubusercontent.com/<org>/revenue-protection-engine/<sha>/k6/webhook-load.js | head -1   # expect 200
+```
+
+Set both in the untracked `rpe/terraform.tfvars`:
+`loadgen_image = "grafana/k6:<x.y.z>@sha256:<digest>"` and `loadgen_script_url` to the URL above.
+
+Rehearse the exact pinned values locally before any AWS run, against a local ingest (`host.docker.internal` reaches it
+from Docker on macOS):
+
+```bash
+docker run --rm --platform linux/amd64 \
+  -e TARGET_URL=http://host.docker.internal:8084/webhooks/razorpay \
+  -e WEBHOOK_SECRET=<local-secret> -e RUN_ID=rehearsal1 -e RATE=2 -e DURATION=20s \
+  grafana/k6:<x.y.z>@sha256:<digest> run <loadgen_script_url> > /tmp/k6.out 2> /tmp/k6.err
+echo "k6 exit=$?"; grep -m1 '^{"runId"' /tmp/k6.out; grep -i 'could not\|error\|crossed' /tmp/k6.err | head
+```
+
+Pass: exit 0 and one `{"runId"` line. The `could not open 'k6/results/...'` error is expected and harmless (the
+container has no results directory). Exit 99 means thresholds crossed: a wrong secret, or a cold first run; rerun once
+before investigating.
+
 ### Generate the load from AWS
 
 Set `enable_loadgen = true`, `loadgen_image` (digest-pinned) and `loadgen_script_url` (commit-pinned),
@@ -372,10 +404,20 @@ Draining the backlog counts this run's events; use a new run for the baseline.
 cd "$INFRA/chaosforge" && terraform destroy <vars…>
 cd ../rpe              && terraform destroy <vars…>
 
-# standalone run-task tasks (k6, stray rpe-ingest) are not Terraform-managed and can block cluster
-# deletion. Check and clear them BEFORE destroying foundation, while the cluster still exists.
-aws ecs list-tasks --region us-east-1 --cluster chaosforge-platform   # expect empty
-aws ecs stop-task --region us-east-1 --cluster chaosforge-platform --task <task-arn>
+# Clear non-Terraform tasks (k6, stray rpe-ingest) BEFORE destroying foundation.
+# They block cluster deletion; the cluster must still exist.
+
+# 1. List running tasks; expect empty
+aws ecs list-tasks --region us-east-1 --cluster chaosforge-platform
+
+# 2. Identify owner: group "service:..." = service task, "family:..." = run-task
+aws ecs describe-tasks --region us-east-1 --cluster chaosforge-platform \
+  --tasks <task-arn> \
+  --query 'tasks[].[taskArn,group,startedBy,lastStatus]' --output table
+
+# 3. Stop standalone run-task orphans only
+aws ecs stop-task --region us-east-1 --cluster chaosforge-platform \
+  --task <task-arn>
 
 cd ../foundation && terraform destroy <vars…>
 # never destroy registry/ or bootstrap/: images and state persist
@@ -409,3 +451,4 @@ One `rpe-ingest` task once survived a teardown; root cause unknown.
 | 1.5 | 2026-12-12 | Added `registry` apply (ADR-0408), ingest Phase 5b, ingest logs, post-destroy task check.                                                                      |
 | 1.6 | 2026-12-15 | Added in-VPC k6 run verification; not yet run on AWS.                                                                                                          |
 | 1.7 | 2026-12-16 | Working-directory convention (`$INFRA`); k6 moved to Phase 6b with prerequisites; KS/TS chosen in Phase 3; teardown task check moved before foundation destroy |
+| 1.8 | 2026-12-18 | Pin-the-load-generator steps (digest, script SHA, local rehearsal); stray-task cause check in teardown.                                                        |

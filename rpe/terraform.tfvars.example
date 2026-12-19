@@ -15,7 +15,7 @@ enable_fis = false
 # k6 load task (rpe/loadgen.tf). Leave enable_loadgen false unless running a load session.
 enable_loadgen = false
 
-# grafana/k6 pinned by digest; get it with: docker buildx imagetools inspect grafana/k6:<tag>
+# grafana/k6 pinned by digest; see the runbook section "Pin the load generator".
 loadgen_image = "grafana/k6:REPLACE_TAG@sha256:REPLACE_WITH_DIGEST"
 
 # k6/webhook-load.js in the RPE repo, pinned to a full 40-character commit SHA, never a branch.
