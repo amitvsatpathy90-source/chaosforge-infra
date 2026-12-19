@@ -1,6 +1,7 @@
 # Runbook — apply a session and prove the stack boots
 
-**Status: live session executed and verified, except the k6 load task (see "Not yet verified on AWS")**
+**Status: live session executed and verified. The k6 load task ran on AWS (rpe-only window):
+pipeline processed 5999 of 5999, but the k6 gate failed on both runs. Causes are under "Load session results".**
 (single-operator AWS lab account, us-east-1, cluster `chaosforge-platform`). This is now a repeatable session runbook,
 not a plan awaiting its first execution. Sharp edges called out inline (`nfsvers`, AL2023 package presence, EFS
 ownership uids) were the ones that mattered on the first real run — kept here as the checklist for every
@@ -15,6 +16,9 @@ ADR-0408). Destroy is always a human action (cost-model.md rule 4).
 **Working directory:** every phase starts from the infra repo root. Set it once per shell:
 `export INFRA=$(pwd)` (run inside `chaosforge-infra/`). Sibling app repos are `$INFRA/../chaosforge`
 and `$INFRA/../revenue-protection-engine`. Phase 0 and `run-load.sh` run from `$INFRA`.
+
+**Scope:** foundation, rpe and the ingest front door are a supported window on their own. Skip chaosforge and
+Phase 4 when only the load session is needed.
 
 ---
 
@@ -343,14 +347,28 @@ before investigating.
 
 ### Generate the load from AWS
 
-Set `enable_loadgen = true`, `loadgen_image` (digest-pinned) and `loadgen_script_url` (commit-pinned),
-then plan and apply.
+`loadgen_image` (digest-pinned) and `loadgen_script_url` (commit-pinned) stay in tfvars. Keep
+`enable_loadgen = false` there and pass it on the command line, so the load task exists only for the session:
+
+```bash
+cd "$INFRA/rpe"
+terraform plan  -var desired_count=1 -var enable_loadgen=true
+terraform apply -var desired_count=1 -var enable_loadgen=true
+terraform output loadgen_cluster_name   # must print; run-load.sh fails without it
+```
+
+Expect `6 to add, 0 to change, 0 to destroy` (security group, three egress rules, log group, task
+definition). Stop on any service change. `desired_count` defaults to 0, so omitting it scales every rpe service down.
 
 ```bash
 cd "$INFRA"
 export AWS_REGION=us-east-1
-RATE=20 DURATION=5m rpe/verify/run-load.sh results
-rpe/verify/run-verify.sh results/<runId>.json
+# one directory per run; load.log and verify.log are the evidence
+RUN=<runId>; mkdir -p evidence/$RUN
+# start the k6 task and save its result file
+RUN_ID=$RUN RATE=<rate> DURATION=<duration> rpe/verify/run-load.sh evidence/$RUN | tee evidence/$RUN/load.log
+# in-VPC checks against this run's counts
+rpe/verify/run-verify.sh evidence/$RUN/$RUN.json | tee evidence/$RUN/verify.log
 ```
 
 Runs longer than about 20 minutes need a longer timeout in `run-load.sh`.
@@ -383,17 +401,64 @@ V4 groups share one deadline, so later groups get little time after an earlier t
 
 ### Prove it can fail
 
-Before trusting a pass, set the detection service to 0 tasks, run k6, then verify.
-Expect `V3` and `V4 rpe-payment-consumer` to fail. Restore the service afterwards.
+Before trusting a pass, stop detection, run k6, then verify. Use the bare service name (`rpe-detection`),
+not an ARN.
+
+```bash
+DET=rpe-detection
+aws ecs update-service --cluster chaosforge-platform --service "$DET" --desired-count 0
+aws ecs wait services-stable --cluster chaosforge-platform --services "$DET"
+RUN=neg1; mkdir -p evidence/$RUN
+RUN_ID=$RUN RATE=5 DURATION=60s rpe/verify/run-load.sh evidence/$RUN | tee evidence/$RUN/load.log
+rpe/verify/run-verify.sh evidence/$RUN/$RUN.json | tee evidence/$RUN/verify.log
+# restore before any terraform command; terraform state still says 1
+aws ecs update-service --cluster chaosforge-platform --service "$DET" --desired-count 1
+aws ecs wait services-stable --cluster chaosforge-platform --services "$DET"
+```
+
+Expect `V3` to fail (0 of N processed). `V4` can still pass with detection down (it did in the first AWS run),
+so `V3` is the check that proves the failure.
 Draining the backlog counts this run's events; use a new run for the baseline.
+
+### Save the evidence before teardown
+
+These log groups are deleted with the stack. Save them under `evidence/`:
+
+```bash
+for g in rpe/loadgen rpe/verify rpe/ingest apigw/rpe-ingest; do
+  aws logs tail /$g --since 8h --format short > evidence/$(basename $g)-all.log
+done
+```
+
+### Load session results
+
+First rpe-only window on AWS (2026-12-19), digest-pinned k6 2.3.0, 1 vCPU / 2 GB load task.
+
+| Run         | Load                       | Pipeline                           | k6 gate (K1)                        |
+|-------------|----------------------------|------------------------------------|-------------------------------------|
+| `neg1`      | 5/s for 60s, detection off | `V3` failed as expected (0 of 300) | n/a                                 |
+| `baseline1` | 5/s for 2m                 | 601 events against 600 accepted    | Failed: 1 of 631 requests timed out |
+| `measured1` | 20/s for 5m                | 5999 of 5999 processed, V1-V6 pass | Failed: 2 dropped iterations        |
+
+Observed, causes not fixed yet:
+
+- `baseline1`: the first request after about 13 minutes idle exceeded the 5 s k6 timeout (logged 5 s after
+  start). The server count was one higher than k6's, so the request was probably ingested anyway.
+- `measured1`: a stall of about 1 s at one moment (gateway latency 1010 to 1160 ms, backend status 200) while
+  ingest CPU stayed at 41 to 59 percent. Two iterations were dropped. Cause unknown.
+- The `DLT` check printed `<unreadable>` for all three topics in every run. Cause unconfirmed.
 
 ### Not yet verified on AWS
 
-- `terraform apply` of this task, and the task itself.
-- Network paths to Postgres, Redis and Redpanda.
-- `rpk` output format and broker address from inside the task.
-- Whether the timeouts suit Fargate start-up.
-- The k6 task: image pull, script fetch, secret injection, result retrieval.
+Confirmed on this window: the load task applies; the `tag@digest` image pulls; the script fetch, secret injection
+and result retrieval work; the verify task reaches Postgres, Redis and Redpanda; `rpk group describe` works from
+the task.
+
+Still open:
+
+- The `DLT` check (see above).
+- Whether 1 vCPU and 2 GB hold 20 req/s with zero dropped iterations.
+- Whether the verify timeouts suit a slower drain.
 
 ---
 
@@ -401,6 +466,7 @@ Draining the backlog counts this run's events; use a new run for the baseline.
 
 ```bash
 # reverse order; destroy is always a human action (never automated — cost-model.md rule 4)
+# Fixed order: rpe, then list-tasks check, then foundation. Skip chaosforge if it was not applied.
 cd "$INFRA/chaosforge" && terraform destroy <vars…>
 cd ../rpe              && terraform destroy <vars…>
 
@@ -452,3 +518,4 @@ One `rpe-ingest` task once survived a teardown; root cause unknown.
 | 1.6 | 2026-12-15 | Added in-VPC k6 run verification; not yet run on AWS.                                                                                                          |
 | 1.7 | 2026-12-16 | Working-directory convention (`$INFRA`); k6 moved to Phase 6b with prerequisites; KS/TS chosen in Phase 3; teardown task check moved before foundation destroy |
 | 1.8 | 2026-12-18 | Pin-the-load-generator steps (digest, script SHA, local rehearsal); stray-task cause check in teardown.                                                        |
+| 1.9 | 2026-12-19 | First load window on AWS: load-task apply, negative test, evidence layout and log saving, results and open observations; teardown order warning; shell notes.  |
