@@ -17,7 +17,7 @@ name: terraform
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [ main ]
 
 permissions:
   contents: read
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        root: [bootstrap, foundation, chaosforge, rpe]
+        root: [ bootstrap, foundation, chaosforge, rpe, registry ]
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
@@ -68,3 +68,7 @@ jobs:
           sudo install conftest /usr/local/bin/
       - name: R1 gate — S3 egress must exist wherever ECS tasks do
         run: conftest test --parser hcl2 --combine --policy policy/s3_egress.rego ${{ matrix.root }}/*.tf
+      # Validate EC2 security-group descriptions against AWS API constraints.
+      # Runs against source HCL for each Terraform root; no AWS credentials or plan required.
+      - name: AWS API guard — security-group descriptions
+        run: conftest test --parser hcl2 --combine --policy policy/aws_security_group_description.rego ${{ matrix.root }}/*.tf

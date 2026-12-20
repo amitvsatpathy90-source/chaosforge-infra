@@ -36,13 +36,13 @@ Cosmetic only. Use `-check` instead of `-diff` to verify without modifying.
 ## 2. Validate every root
 
 ```bash
-for root in bootstrap foundation chaosforge rpe; do
+for root in bootstrap registry foundation rpe chaosforge; do
   terraform -chdir="$root" init -backend=false -input=false >/dev/null &&
   terraform -chdir="$root" validate
 done
 ```
 
-Expected: `Success! The configuration is valid.` for all four roots.
+Expected: `Success! The configuration is valid.` for all five roots.
 
 `validate` does not require variable values, does not resolve `terraform_remote_state`, and does
 not execute `archive_file`. A failure names the file and line — fix and re-run that root only.
@@ -108,9 +108,26 @@ input.
 
 - Runtime correctness (e.g., a syntactically valid security-group rule on the wrong port)
 - Cross-root wiring — `terraform_remote_state` only resolves at `plan`/`apply`, in order
-  `foundation → rpe → chaosforge`
+  `registry → foundation → rpe → chaosforge`
 - AWS-side reality — IAM sufficiency, ECR image existence, EFS mounts, mTLS handshakes
 - The Apicurio registration request shape, without a live instance (§4)
+
+**AWS API constraint coverage:**
+
+Custom Conftest policies check explicitly implemented AWS API constraints that
+may not be caught by Terraform configuration validation.
+
+Current coverage:
+
+- EC2 security-group description character set and length.
+
+This policy set is intentionally incremental, not an exhaustive simulation of AWS
+service-side validation. Additional resource constraints must be added with
+authoritative API references and regression tests.
+
+Passing offline validation does not guarantee AWS API acceptance. IAM permissions,
+quotas, regional availability, resource state and runtime conditions still require
+AWS-side verification.
 
 ## Minimum pass
 
@@ -131,3 +148,4 @@ ordering and backend configuration.
 | 1.0 | 2026-08-16 | Initial offline validation runbook (`v1.0.0-lab` commit date).                 |
 | 1.1 | 2026-09-20 | Rewritten; adds Rego policy tests and `policy-tests` → `validate` CI ordering. |
 | 1.2 | 2026-11-10 | Revision history added.                                                        |
+| 1.3 | 2026-12-10 | Adds EC2 security-group description API constraint guard and regression tests. |

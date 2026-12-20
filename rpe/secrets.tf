@@ -1,5 +1,7 @@
 # SSM SecureString — see chaosforge/secrets.tf for the cost/destroy rationale.
-# Single `rpe` DB login (compose parity, not per-service k8s/CNPG roles) — ADR-0403.
+# Single `rpe` DB login for detection/relay/alert/triage (compose parity,
+# not per-service k8s/CNPG roles) — ADR-0403. rpe-ingest-service is the one exception:
+# dedicated `ingest_role` — ADR-0405.
 
 resource "random_password" "postgres_admin_password" {
   length  = 32
@@ -12,6 +14,21 @@ resource "aws_ssm_parameter" "postgres_password" {
   name  = "/rpe/postgres-password"
   type  = "SecureString"
   value = random_password.postgres_admin_password.result
+}
+
+# Dedicated login for rpe-ingest-service (ADR-0405). Separate from the shared `rpe` password, so a
+# compromise of the public webhook edge cannot reach the other four services' data. The role itself is
+# not created here: the ingest-bootstrap init container (ingest-service.tf) creates it and sets this
+# password on every task start.
+resource "random_password" "ingest_db_password" {
+  length  = 32
+  special = false # alphanumeric only: safe inside a JDBC URL, psql and shell quoting
+}
+
+resource "aws_ssm_parameter" "ingest_db_password" {
+  name  = "/rpe/ingest-db-password"
+  type  = "SecureString"
+  value = random_password.ingest_db_password.result
 }
 
 # Real secret, verified — spring.ai.openai.api-key has a sentinel default ("llm-disabled-sentinel",

@@ -47,6 +47,10 @@ jwks-stub/jwks.json
 # A build artifact, never a source.
 .build/
 
+# Local run output (saved CloudWatch logs, k6 results). Not committed: raw logs can hold internal
+# hostnames and request ids; the evidence bundle is assembled separately with a manifest.
+/evidence/
+
 # World-facing-only convention, matching chaosforge / revenue-protection-engine: CLAUDE.md +
 # .claude/ (rules + local settings) are the private working-instructions layer, uploaded to the
 # chat knowledge base for AI context instead of shipped in the public repo. Supersedes the

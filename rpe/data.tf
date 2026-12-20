@@ -27,4 +27,5 @@ locals {
   task_role_permissions_boundary_arn = data.terraform_remote_state.foundation.outputs.task_role_permissions_boundary_arn
   jwks_stub_security_group_id        = data.terraform_remote_state.foundation.outputs.jwks_stub_security_group_id
   jwks_stub_url                      = data.terraform_remote_state.foundation.outputs.jwks_stub_url
+  public_subnet_ids                  = data.terraform_remote_state.foundation.outputs.public_subnet_ids
 }
