@@ -1,4 +1,4 @@
-# Runbook — apply a session and prove the stack boots
+# Runbook: apply a session and prove the stack boots
 
 **Status: live session executed and verified. The k6 load task ran on AWS (rpe-only window):
 pipeline processed 5999 of 5999, but the k6 gate failed on both runs. Causes are under "Load session results".**
@@ -22,7 +22,7 @@ Phase 4 when only the load session is needed.
 
 ---
 
-## Phase 0 — Pre-flight (cheap checks that pre-empt the known crashloops)
+## Phase 0: Pre-flight (cheap checks that pre-empt the known crashloops)
 
 Each is the concrete verification for a finding the arch-audit left GATED. ~1 minute each; each
 saves a failed session.
@@ -60,7 +60,7 @@ grep -n "chaosforge.internal" ../chaosforge/docker/mtls/generate-certs.sh
 
 ---
 
-## Phase 1 — State backend, registry, foundation
+## Phase 1: State backend, registry, foundation
 
 ```bash
 # bootstrap — only if the state bucket does not exist yet
@@ -86,7 +86,7 @@ terraform apply \
 
 ---
 
-## Phase 2 — Build + push the foundation-owned images
+## Phase 2: Build + push the foundation-owned images
 
 ```bash
 cd "$INFRA"
@@ -102,7 +102,7 @@ observability/build-push.sh $ACCOUNT          # prometheus + grafana derived ima
 
 ---
 
-## Phase 3 — rpe, then chaosforge
+## Phase 3: rpe, then chaosforge
 
 Choose the mTLS keystore/truststore passwords (KS/TS) now. Phase 4 step 0 generates the certs with
 these same values.
@@ -136,7 +136,7 @@ reference tags, but nothing pulls them until a task launches.
 
 ---
 
-## Phase 4 — mTLS material onto EFS
+## Phase 4: mTLS material onto EFS
 
 EFS is VPC-only, and **ECS Exec is unavailable in this stack** — it needs an `ssmmessages` VPC
 endpoint, and foundation provisions only `ecr.api`/`ecr.dkr`/`logs`/`ssm`. So population happens
@@ -237,7 +237,7 @@ throwaway Fargate task with `enableExecuteCommand`, the `chaosforge-app-task` ro
 
 ---
 
-## Phase 5 — Bring the session up
+## Phase 5: Bring the session up
 
 ```bash
 # Raise desired counts and re-apply. jwks_stub_desired_count=1 is what makes tokens VALIDATE
@@ -249,7 +249,7 @@ cd ../chaosforge && terraform apply -var 'desired_count=1' <chaosforge vars…>
 
 ---
 
-## Phase 5b — Ingest front door (optional, ADR-0407)
+## Phase 5b: Ingest front door (optional, ADR-0407)
 
 Needs the `rpe/ingest` image and the postgres mirror in ECR.
 
@@ -271,7 +271,7 @@ Export needed lines before destroy; the log group is removed with the front door
 
 ---
 
-## Phase 6 — Watch it settle (where ADR-0404's fix is proven)
+## Phase 6: Watch it settle (where ADR-0404's fix is proven)
 
 ```bash
 aws logs tail /platform/jwks-stub --follow --since 5m
@@ -298,7 +298,7 @@ for s in edge-gateway control-plane execution-service; do aws logs tail /chaosfo
 
 ---
 
-## Phase 6b — Verify a k6 run (optional)
+## Phase 6b: Verify a k6 run (optional)
 
 Checks one k6 run from inside the VPC. You approve each step.
 
@@ -445,7 +445,7 @@ Observed, causes not fixed yet:
 
 - `baseline1`: the first request after about 13 minutes idle exceeded the 5 s k6 timeout (logged 5 s after
   start). The server count was one higher than k6's, so the request was probably ingested anyway.
-- `measured1`: a stall of about 1 s at one moment (gateway latency 1010 to 1160 ms, backend status 200) while
+- `measured1`: a stall of about 1s at one moment (gateway latency 1010 to 1160 ms, backend status 200) while
   ingest CPU stayed at 41 to 59 percent. Two iterations were dropped. Cause unknown.
 - The `DLT` check printed `<unreadable>` for all three topics in every run. Cause unconfirmed.
 
@@ -463,7 +463,7 @@ Still open:
 
 ---
 
-## Phase 7 — Teardown (the cost contract)
+## Phase 7: Teardown (the cost contract)
 
 ```bash
 # reverse order; destroy is always a human action (never automated — cost-model.md rule 4)

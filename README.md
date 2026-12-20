@@ -1,16 +1,18 @@
 # ChaosForge-Infra (CF-Infra)
 
-Terraform for the AWS deployment of [chaosforge](../chaosforge) (chaos engineering control plane)
-and [revenue-protection-engine](../revenue-protection-engine) (its target system under test).
+Terraform modules for the AWS deployment of two sibling repositories:
+
+- [chaosforge](https://github.com/amitvsatpathy90-source/chaosforge) (chaos engineering control plane)
+- [revenue-protection-engine](https://github.com/amitvsatpathy90-source/revenue-protection-engine) (its target system under test).
 
 On-demand posture: this account is meant to sit near $0 between sessions. Bring the stack up for a
 demo/benchmark run, tear it down after. See `foundation/budgets.tf` for the cost circuit breaker.
 
 ## What this is
 
-The AWS infrastructure layer for RPE and ChaosForge. Four Terraform roots (`registry/` → `foundation/` → `rpe/` →
-`chaosforge/`) plus a one-time bootstrap root, each with its own state, no cyclic dependencies and a
-documented apply order. ECS Fargate for compute; EFS for stateful services; Cloud Map for service
+The AWS infrastructure layer for RPE and ChaosForge. Four Terraform roots (`registry/` → `foundation/`
+→ `rpe/` → `chaosforge/`) plus a one-time bootstrap root, each with its own state, no cyclic dependencies
+and a documented apply order. ECS Fargate for compute; EFS for stateful services; Cloud Map for service
 discovery; private VPC endpoints for ECR, logs and secrets traffic. GitHub Actions authenticates via
 IAM OIDC (no stored keys) to push images; Terraform applies run locally. Idle cost is held near zero
 by `desired_count = 0` and destroy-after-session; a budget-triggered Lambda scales ECS to zero as a
@@ -52,22 +54,20 @@ the ingress on RPE's detection SG (attached by id). `chaosforge/` takes RPE's de
 strictly one-way (`chaosforge/` → `rpe/`), which is why `rpe/` must exist and have been applied at
 least once before `chaosforge/` can apply.
 
-An earlier design split the pair across the two states — `rpe/` read chaosforge's execution-service
-SG ID via `terraform_remote_state`, while `chaosforge/` consumed rpe's output — which made the two
+An earlier design split the pair across the two states. `rpe/` read chaosforge's execution-service
+SG ID via `terraform_remote_state`, while `chaosforge/` consumed rpe's output. That made the two
 roots mutually dependent and left **no valid first-apply order from clean state**. Using a plain
 variable on one side did not, by itself, break that cycle; removing the reverse remote-state read
 did.
 
-## Before you apply anything
+## Before we apply anything
 
-Run the offline validation pass first: [`docs/VALIDATION.md`](docs/VALIDATION.md). It's
-credential-free, resource-free, $0, and machine-checks the hand-written Terraform (which was never
-run through `terraform validate` during the build) plus the one Java file that was never compiled.
-Do this before the first-time setup below.
+Run the offline validation pass first: [`docs/VALIDATION.md`](docs/VALIDATION.md). It's credential-free,
+resource-free, $0, and machine-checks the hand-written Terraform (which was never run through `terraform validate`
+during the build) plus the one Java file that was never compiled. Do this before the first-time setup below.
 
-For a full session — pre-flight checks, apply order, mTLS/EFS provisioning, and the log signatures
-that confirm the stack booted — follow
-[`docs/runbooks/apply-session.md`](docs/runbooks/apply-session.md).
+For a full session — pre-flight checks, apply order, mTLS/EFS provisioning, and the log signatures that confirm the
+stack booted — follow [`docs/runbooks/apply-session.md`](docs/runbooks/apply-session.md).
 
 ## First-time setup
 
@@ -127,10 +127,10 @@ docker push <account>.dkr.ecr.us-east-1.amazonaws.com/chaosforge/mirror/postgres
 
 ### mTLS material (chaosforge + observability)
 
-Regenerate certs — the SAN list now includes `<svc>.chaosforge.internal` (fixed in
-`generate-certs.sh` during Module 5.5; certs generated before that fix FAIL hostname verification
-against Cloud Map DNS) — then copy the `.p12` files onto the `chaosforge-mtls-material` EFS volume (one-time; e.g. a
-temporary Fargate task or an EC2 mount helper). Pass the same passwords to
+Regenerate the certs. The SAN list now includes `<svc>.chaosforge.internal` (fixed in
+`generate-certs.sh` during Module 5.5). Certs generated before that fix FAIL hostname verification
+against Cloud Map DNS. Then copy the `.p12` files onto the `chaosforge-mtls-material` EFS volume.
+This is one-time; use a temporary Fargate task or an EC2 mount helper. Pass the same passwords to
 terraform via `mtls_keystore_password`/`mtls_truststore_password`.
 
 The same script now also emits a `prometheus` client identity as PEM (Module 6) — copy
@@ -152,7 +152,7 @@ jwks-stub/build-push.sh <account-id>                          # merges both PUBL
 Only public key material is ever merged — each repo's signing key stays in its git-ignored `keys/`
 directory, and the build refuses to ship a set containing a private component. A session that needs
 tokens to actually validate raises `jwks_stub_desired_count=1` in `foundation/` alongside the app
-tiers; at `0` the app services still boot and 401 every token (fail-closed) — the crashloop only
+tiers. At `0` the app services still boot and 401 every token (fail-closed). The crashloop only
 occurred with the old blank value, not with the stub down.
 
 ### Observability (Module 6)
@@ -205,10 +205,10 @@ missing-environment blocker, nothing more.
 
 Three workflows, one per repo, each owning what that repo owns:
 
-- **chaosforge `ci.yml`** — `./gradlew check` on every push/PR (this carries C29's
-  `avroSchemaCompatibilityCheck`, so a FULL_TRANSITIVE schema break fails CI); on main, builds the
-  three service images (new `docker/Dockerfile.<service>` files — the repo had none; local dev is
-  `bootRun`) and pushes `:<12-char-sha>` to ECR via OIDC.
+- **chaosforge `ci.yml`** — `./gradlew check` on every push/PR. This carries C29's
+  `avroSchemaCompatibilityCheck`, so a FULL_TRANSITIVE schema break fails CI. On main, it builds the
+  three service images and pushes `:<12-char-sha>` to ECR via OIDC. The `docker/Dockerfile.<service>`
+  files are new; the repo had none because local dev is `bootRun`.
 - **rpe `ci.yml`** — matrix `mvn -f <svc>/pom.xml verify` (four independent builds, matching ADR-17
   §3.5's no-reactor-aggregation rule); on main, builds/pushes the four images using each service's
   existing self-contained Dockerfile.
@@ -236,20 +236,23 @@ gap, both by design, not drift:
   health/info/prometheus off the public port to `9080`; the public port (`8080`, or `443`
   in ALB mode) serves only the gateway's own routes. `GET /actuator/health` will not respond on the
   public address — that's the point, not a bug. Only `ScenarioProxyController`'s two routes (`GET
-  /v1/scenarios/{id}`, `POST /v1/scenarios/{id}:run`) are gateway-proxied and externally reachable;
-  live-tested with a nonexistent scenario UUID + a locally-minted OPERATOR JWT — clean `404`,
-  confirming JWT validation against the shared JWKS stub, gateway↔CP mTLS, and ADR-0528's
-  absent/cross-tenant collapse all hold in AWS.
+  /v1/scenarios/{id}`, `POST /v1/scenarios/{id}:run`) are gateway-proxied and externally reachable.
+  Live-tested with a nonexistent scenario UUID + a locally-minted OPERATOR JWT: clean `404`. That
+  confirms three things hold in AWS: JWT validation against the shared JWKS stub, gateway↔CP mTLS,
+  and ADR-0528's absent/cross-tenant collapse.
 - **Only the Edge Gateway is public by default (ADR-0511).** Control Plane, Execution Service, and
-  all of RPE have zero public ingress in this deployment, unless `enable_ingest` is on (ADR-0407):
-  that exposes only the RPE ingest webhook, through an API Gateway HTTP API and an internal ALB.
+  all of RPE have zero public ingress in this deployment. The exception is `enable_ingest`
+  (ADR-0407), which exposes only the RPE ingest webhook through an API Gateway HTTP API and an
+  internal ALB.
   `cf-smoke-test.json`'s tenant/rule-set/scenario *creation* steps and its AI-draft step cannot run
-  against AWS via a URL+token swap alone: creation needs CP exposure (a real infra change, not
-  attempted here), and AI drafting is permanently blocked since Ollama isn't deployed to AWS (see
+  against AWS via a URL+token swap alone. Creation needs CP exposure (a real infra change, not
+  attempted here). AI drafting is permanently blocked since Ollama isn't deployed to AWS (see
   "Known deviations"). `rpe-actuator.json` is entirely local-only — RPE has no public IP at all,
   even with `enable_ingest` on (the ingest webhook is reached through API Gateway and an internal ALB).
-- To check a k6 run from inside the VPC, see [Verify a k6 run](docs/runbooks/apply-session.md#verify-a-k6-run-optional)
-  in the apply-session runbook. Not yet run on AWS.
+- Run and verify a k6 load session from inside AWS:
+  [Verify a k6 run](docs/runbooks/apply-session.md#phase-6b-verify-a-k6-run-optional).
+  First run (rpe-only window): the pipeline processed every accepted event at 20 req/s,
+  but the k6 gate failed on both load runs. Observed failures and open causes are in the runbook.
 
 ### Ingest smoke test (`enable_ingest = true`)
 
@@ -433,18 +436,22 @@ visible without reading every `.tf` file:
        defs used the Cloud Map names without the regen).
     3. Both systems' task roles now hold `elasticfilesystem:ClientMount/ClientWrite`. Every EFS
        volume mounts with `iam = ENABLED` and no permission had been granted.
-- **Module 5.5 cost hardening:** Secrets Manager → free SSM SecureString everywhere (also removes
-  the deletion-recovery-window snag that fought destroy-per-session); NAT Gateway default-off (its
-  Module 4 justification went stale the moment ECR mirrors existed — triage degrades per ADR-15 §9
-  without it); ALB default-off (gateway task carries a session-scoped public IP); VPC endpoints
-  single-AZ. See "Cost model" above.
+- **Module 5.5 cost hardening:**
+    - Secrets Manager → free SSM SecureString everywhere. This also removes the
+      deletion-recovery-window snag that fought destroy-per-session.
+    - NAT Gateway default-off. Its Module 4 justification went stale the moment ECR mirrors
+      existed; triage degrades per ADR-15 §9 without it.
+    - ALB default-off. The gateway task carries a session-scoped public IP.
+    - VPC endpoints single-AZ.
+
+  See "Cost model" above.
 - **Public ingress is not world-open, and the ALB will not serve cleartext.** Both were true until
   recently, justified as "JWT at the gateway is the real gate." That reasoning is inverted: the
   gateway's JWT check authenticates the *caller*; it does nothing to protect the bearer token *in
-  transit*. Now: `gateway_ingress_cidr` has **no default** and refuses `0.0.0.0/0` (ALB-less mode
-  serves plain HTTP on a public IP, so it must be scoped to the operator's address), and `enable_alb
-  = true` **requires** `acm_certificate_arn` — the ALB terminates TLS on :443 and :80 only
-  301-redirects. ACM public certs are free; the ALB is not, so there was never a cost argument.
+  transit*. Now `gateway_ingress_cidr` has **no default** and refuses `0.0.0.0/0`. ALB-less mode serves plain
+  HTTP on a public IP, so it must be scoped to the operator's address. `enable_alb = true`
+  **requires** `acm_certificate_arn`: the ALB terminates TLS on :443, and :80 only 301-redirects.
+  ACM public certs are free; the ALB is not, so there was never a cost argument.
 - **Module 6: RPE's tracing stack (OTel Collector + Tempo) is deliberately not deployed.** ADR-25
   makes tracing fail-open by design — with no OTLP collector, spans drop on a background thread and
   detection is untouched; RPE's own docs class tracing as "best-effort and lab-sampled, not a
@@ -469,6 +476,6 @@ visible without reading every `.tf` file:
 
 ## Build history
 
-The module-by-module build log — the "all nine modules Done" status table and the per-module
-deploy-role IAM growth ledger — lives in [`CHANGELOG.md`](CHANGELOG.md), so this README stays a
-description of the current system rather than a record of how it was assembled.
+The module-by-module build log lives in [`CHANGELOG.md`](CHANGELOG.md). It holds the "all nine
+modules Done" status table and the per-module deploy-role IAM growth ledger. This keeps 
+the README a description of the current system rather than a record of how it was assembled.
